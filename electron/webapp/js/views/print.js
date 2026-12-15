@@ -87,10 +87,13 @@ function drawDocToCanvas(o, s) {
   const specW = Math.max(52, Math.min(110, Math.ceil(measure.measureText('规格').width) +
     (o.items.length ? Math.max.apply(null, o.items.map(it => measure.measureText(it.spec == null ? '' : String(it.spec)).width)) : 0) + 14));
   const cols = [30, 170, specW, 40, numericWidth('qty', fmtNum, 60), numericWidth('price', fmtPrice, 100), numericWidth('amount', fmtMoney, 112)];
-  // 「数量」列至少比「规格」列宽一点（+8），保持表头与合计行视觉平衡。
-  cols[4] = Math.max(cols[4], specW + 8);
+  // 「数量」列宽度与「规格」列基本一致（不超过规格列宽）。
+  cols[4] = Math.max(cols[4], specW);
   measure.font = 'bold 22px ' + font;
   cols[4] = Math.max(cols[4], Math.ceil(measure.measureText(qtyTotal).width) + 24);
+  // 「单价」与「金额」同宽，并各加宽一些。
+  const pmW = Math.max(cols[5], cols[6], 110) + 30;
+  cols[5] = pmW; cols[6] = pmW;
   cols[6] = Math.max(cols[6], Math.ceil(measure.measureText('¥' + fmtMoney(o.total)).width) + 24);
   const W = padL + cols.reduce((a, b) => a + b, 0) + padR;
   const innerW = W - padL - padR;
@@ -310,8 +313,8 @@ Views.print = {
           <table>
             <thead><tr>
               <th style="width:34px">序号</th><th>产品名称</th><th style="width:56px">规格</th>
-              <th style="width:42px">单位</th><th style="width:68px">数量</th>
-              <th style="width:64px">单价</th><th style="width:74px">金额</th>
+              <th style="width:42px">单位</th><th style="width:56px">数量</th>
+              <th style="width:96px">单价</th><th style="width:96px">金额</th>
             </tr></thead>
             <tbody>
               ${rows.map((it, i) => `
