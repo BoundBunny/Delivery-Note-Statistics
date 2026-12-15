@@ -466,7 +466,8 @@ button.podium-info:focus-visible{outline:2px solid var(--podium-accent);outline-
 .doc .d-total{display:table-row-group;break-inside:avoid;page-break-inside:avoid}
 .doc .d-total td{padding:4px 8px;white-space:normal;vertical-align:middle}
 .doc .d-total .t-label{font-size:15px;font-weight:700}
-.doc .d-total .t-qty{font-variant-numeric:tabular-nums;white-space:nowrap}
+.doc .d-total .t-qty{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:center}
+.doc .d-total .t-qtynum{display:block;font-size:26px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .doc .d-total .t-cap{text-align:left;overflow-wrap:anywhere;font-size:15px;line-height:1.4}
 .doc .d-total .t-cap span{font-weight:400}
 .doc .d-total .t-cap b{font-weight:600}

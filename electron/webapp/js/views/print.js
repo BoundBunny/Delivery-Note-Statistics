@@ -87,8 +87,10 @@ function drawDocToCanvas(o, s) {
   const specW = Math.max(52, Math.min(110, Math.ceil(measure.measureText('规格').width) +
     (o.items.length ? Math.max.apply(null, o.items.map(it => measure.measureText(it.spec == null ? '' : String(it.spec)).width)) : 0) + 14));
   const cols = [30, 170, specW, 40, numericWidth('qty', fmtNum, 60), numericWidth('price', fmtPrice, 100), numericWidth('amount', fmtMoney, 112)];
-  cols[4] = Math.max(cols[4], Math.ceil(measure.measureText(qtyTotal).width) + 14);
+  // 「数量」列至少比「规格」列宽一点（+8），保持表头与合计行视觉平衡。
+  cols[4] = Math.max(cols[4], specW + 8);
   measure.font = 'bold 22px ' + font;
+  cols[4] = Math.max(cols[4], Math.ceil(measure.measureText(qtyTotal).width) + 24);
   cols[6] = Math.max(cols[6], Math.ceil(measure.measureText('¥' + fmtMoney(o.total)).width) + 24);
   const W = padL + cols.reduce((a, b) => a + b, 0) + padR;
   const innerW = W - padL - padR;
@@ -223,18 +225,19 @@ function drawDocToCanvas(o, s) {
   }
 
   // 参考票据式合计：数量与金额一行，大写金额紧接下一行。
+  // 「合 计」跨 序号/产品名称/规格 三列；其后的「单位+数量」两列合并成一格显示数量总和，
+  // 字体与合计金额一致（加粗放大）。
   ctx.strokeRect(padL, y, innerW, 32);
-  for (const x of [colX[3], colX[4]]) {
+  for (const x of [colX[3], colX[5]]) {
     ctx.beginPath();ctx.moveTo(x, y);ctx.lineTo(x, y + 32);ctx.stroke();
   }
   ctx.fillStyle = '#222';
   ctx.textAlign = 'center';
   ctx.font = 'bold 15px ' + font;
   ctx.fillText('合　计', (padL + colX[3]) / 2, y + 16);
-  ctx.font = '14px ' + font;
-  ctx.fillText(qtyTotal, colX[3] + cols[3] / 2, y + 16);
-  ctx.textAlign = 'right';
   ctx.font = 'bold 26px ' + font;
+  ctx.fillText(qtyTotal, (colX[3] + colX[5]) / 2, y + 16);
+  ctx.textAlign = 'right';
   ctx.fillText('¥' + fmtMoney(o.total), tableRight - 8, y + 16);
   y += 32;
   ctx.strokeRect(padL, y, innerW, upperHeight);
@@ -307,7 +310,7 @@ Views.print = {
           <table>
             <thead><tr>
               <th style="width:34px">序号</th><th>产品名称</th><th style="width:56px">规格</th>
-              <th style="width:42px">单位</th><th style="width:52px">数量</th>
+              <th style="width:42px">单位</th><th style="width:68px">数量</th>
               <th style="width:64px">单价</th><th style="width:74px">金额</th>
             </tr></thead>
             <tbody>
@@ -323,7 +326,7 @@ Views.print = {
                 </tr>`).join('')}
             </tbody>
             <tfoot class="d-total">
-              <tr class="t-summary"><td colspan="3" class="t-label">合　计</td><td class="t-qty">${qtyTotal}</td><td colspan="3" class="t-amount"><b class="t-num">¥${fmtMoney(o.total)}</b></td></tr>
+              <tr class="t-summary"><td colspan="3" class="t-label">合　计</td><td colspan="2" class="t-qty"><b class="t-qtynum">${qtyTotal}</b></td><td colspan="2" class="t-amount"><b class="t-num">¥${fmtMoney(o.total)}</b></td></tr>
               <tr><td colspan="7" class="t-cap"><span>金额（大写）：</span><b>${esc(amountUpper(o.total))}</b></td></tr>
             </tfoot>
           </table>
