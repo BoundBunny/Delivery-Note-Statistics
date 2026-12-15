@@ -87,10 +87,10 @@ function drawDocToCanvas(o, s) {
   const specW = Math.max(52, Math.min(110, Math.ceil(measure.measureText('规格').width) +
     (o.items.length ? Math.max.apply(null, o.items.map(it => measure.measureText(it.spec == null ? '' : String(it.spec)).width)) : 0) + 14));
   const cols = [30, 170, specW, 40, numericWidth('qty', fmtNum, 60), numericWidth('price', fmtPrice, 100), numericWidth('amount', fmtMoney, 112)];
-  // 「数量」列宽度与「规格」列基本一致（不超过规格列宽）。
-  cols[4] = Math.max(cols[4], specW);
+  // 「数量」列宽度与「规格」列大致相同，但不被合计行的 22px 数字撑宽。
+  cols[4] = Math.max(numericWidth('qty', fmtNum, 48), specW - 14);
   measure.font = 'bold 22px ' + font;
-  cols[4] = Math.max(cols[4], Math.ceil(measure.measureText(qtyTotal).width) + 24);
+  cols[4] = Math.max(cols[4], Math.ceil(measure.measureText(qtyTotal).width) + 10);
   // 「单价」与「金额」同宽，并各加宽一些。
   const pmW = Math.max(cols[5], cols[6], 110) + 30;
   cols[5] = pmW; cols[6] = pmW;
