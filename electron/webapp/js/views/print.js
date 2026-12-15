@@ -233,11 +233,11 @@ function drawDocToCanvas(o, s) {
   }
   ctx.fillStyle = '#222';
   ctx.textAlign = 'center';
-  ctx.font = 'bold 15px ' + font;
+  ctx.font = 'bold 22px ' + font;
   ctx.fillText('合　计', (padL + colX[3]) / 2, y + 16);
-  ctx.font = 'bold 26px ' + font;
   ctx.fillText(qtyTotal, (colX[3] + colX[5]) / 2, y + 16);
   ctx.textAlign = 'right';
+  ctx.font = 'bold 26px ' + font;
   ctx.fillText('¥' + fmtMoney(o.total), tableRight - 8, y + 16);
   y += 32;
   ctx.strokeRect(padL, y, innerW, upperHeight);
