@@ -91,10 +91,9 @@ function drawDocToCanvas(o, s) {
   cols[4] = Math.max(numericWidth('qty', fmtNum, 48), specW - 14);
   measure.font = 'bold 22px ' + font;
   cols[4] = Math.max(cols[4], Math.ceil(measure.measureText(qtyTotal).width) + 10);
-  // 「单价」与「金额」同宽，并各加宽一些。
-  const pmW = Math.max(cols[5], cols[6], 110) + 30;
-  cols[5] = pmW; cols[6] = pmW;
-  cols[6] = Math.max(cols[6], Math.ceil(measure.measureText('¥' + fmtMoney(o.total)).width) + 24);
+  // 「单价」列收窄到约 70px（用户圈定的宽度），「金额」列相应加宽。
+  cols[5] = Math.max(numericWidth('price', fmtPrice, 48), 70);
+  cols[6] = Math.max(cols[6], 150, Math.ceil(measure.measureText('¥' + fmtMoney(o.total)).width) + 24);
   const W = padL + cols.reduce((a, b) => a + b, 0) + padR;
   const innerW = W - padL - padR;
   const scale = 2;
@@ -314,7 +313,7 @@ Views.print = {
             <thead><tr>
               <th style="width:34px">序号</th><th>产品名称</th><th style="width:56px">规格</th>
               <th style="width:42px">单位</th><th style="width:56px">数量</th>
-              <th style="width:96px">单价</th><th style="width:96px">金额</th>
+              <th style="width:70px">单价</th><th style="width:120px">金额</th>
             </tr></thead>
             <tbody>
               ${rows.map((it, i) => `
