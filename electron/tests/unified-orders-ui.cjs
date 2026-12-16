@@ -89,11 +89,11 @@ app.whenReady().then(async()=>{
     assert.equal(await js('document.querySelector("#dispatch-collection [data-role=kw]").value'),'HISTORY');
   }
 
-  await click('#dispatch-collection [data-act=clear]');await range('custom');
+  await click('#dispatch-collection [data-act=clear-kw]');await range('custom');
   await js(`(()=>{for(const role of ['from','to']){const input=document.querySelector('#dispatch-collection [data-role='+role+']');input.value=Store.getOrder(unified.old.id).date;input.dispatchEvent(new Event('change',{bubbles:true}));}})();void 0`);
   assert.equal((await rows()).length,1);assert.deepEqual(await metrics(),{count:'1张',amount:'100.00'});
   await keyword('NOT-FOUND');assert.equal((await rows()).length,0);assert.deepEqual(await metrics(),{count:'0张',amount:'0.00'});
-  await click('#dispatch-collection [data-act=clear]');
+  await click('#dispatch-collection [data-act=clear-kw]');
   await js(`const from=document.querySelector('#dispatch-collection [data-role=from]');from.value=todayStr();from.dispatchEvent(new Event('change',{bubbles:true}));void 0`);
   assert.ok((await js('document.querySelector("#dispatch-collection [data-role=sum]").textContent')).includes('无效'));
   assert.equal((await rows()).length,0);
@@ -105,7 +105,7 @@ app.whenReady().then(async()=>{
   assert.ok(xml.includes('UNIFIED-HISTORY'));assert.ok(!xml.includes('UNIFIED-TODAY')&&!xml.includes('UNIFIED-MONTH'));
   console.log('PASS custom dates, empty results, invalid ranges and export use the same filtered order set as the summary');
 
-  await click('#dispatch-collection [data-act=clear]');await range('today');
+  await click('#dispatch-collection [data-act=clear-kw]');await range('today');
   await js('document.querySelector("#dispatch-body").scrollTop=220;void 0');await pause(80);
   const scroll=await js('document.querySelector("#dispatch-body").scrollTop');
   await nav('#/orders');assert.ok(Math.abs(await js('document.querySelector("#dispatch-body").scrollTop')-scroll)<2);

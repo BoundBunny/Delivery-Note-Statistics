@@ -628,7 +628,7 @@ button.podium-info:focus-visible{outline:2px solid var(--podium-accent);outline-
 .bp-total{padding:12px 2px 0;font-size:13px;text-align:right}
 .bp-total b{color:var(--ink)}
 .bp-foot{padding:18px 2px 4px;font-size:11.5px;color:#666;line-height:1.6;white-space:pre-wrap}
-@media print{.bill-paper{box-shadow:none;margin:0;padding:14px;max-width:none;width:100%}.bill-wrap .btn-row{display:none !important}}
+@media print{.bill-paper{box-shadow:none;margin:0;padding:14px;max-width:none;width:100%}.bill-wrap .btn-row,.bill-edit{display:none !important}}
 
 /* 全局玻璃按钮：高光边缘、轻透底色和柔和的立体阴影。 */
 .btn,.icbtn,.add-row-btn,.ir-del,.bill-title-reset{
@@ -1391,3 +1391,50 @@ input:focus,select:focus,textarea:focus{border-color:var(--amber);box-shadow:var
 .upd-percent{font-size:12px;font-weight:600;color:var(--amber-deep);min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
 .upd-actions{display:flex;justify-content:flex-end;gap:10px;padding:8px 18px 18px}
 .upd-actions .btn{min-width:104px;min-height:40px}
+
+/* ===== Batch 3: 卡片步进器 / 批量选品 / 商品状态筛选 / 桌面端客户行内操作 ===== */
+.section-title-row{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+.section-title-row .btn{margin-left:auto;min-height:30px;padding:4px 12px;font-size:12.5px}
+
+.oi-stepper{display:flex;align-items:center;gap:4px;padding:0 10px 10px}
+.oi-step-btn{flex:none;width:28px;height:28px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);font-size:16px;font-weight:700;line-height:1;display:grid;place-items:center;cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease}
+.oi-step-btn:hover:not(:disabled){border-color:var(--amber-deep);color:var(--amber-deep);background:var(--amber-soft)}
+.oi-step-btn:disabled{opacity:.38;cursor:default}
+.oi-qty-input{flex:1;min-width:0;width:44px;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:13px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.oi-qty-input::-webkit-outer-spin-button,.oi-qty-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.oi-qty-input:focus{outline:none;border-color:var(--amber-deep);background:#fff}
+
+.item-dialog .id-hd-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.batch-pick-dialog{width:min(620px,calc(100% - 32px));max-height:86vh}
+.batch-search-wrap{padding:8px 18px 10px}
+.batch-search-wrap .input{width:100%;min-height:38px}
+.batch-pick-list{flex:1;min-height:180px;max-height:52vh;overflow-y:auto;padding:0 18px 10px;display:flex;flex-direction:column;gap:8px}
+.batch-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;transition:border-color .15s ease,background .15s ease,box-shadow .15s ease}
+.batch-item:hover{border-color:var(--line-strong);box-shadow:var(--shadow)}
+.batch-item.on{border-color:var(--amber-deep);background:rgba(238,242,255,.45);box-shadow:inset 0 0 0 1px var(--amber-deep)}
+.batch-check{flex:none;width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line-strong);background:#fff;color:#fff;font-size:13px;font-weight:800;display:grid;place-items:center;transition:background .15s ease,border-color .15s ease}
+.batch-item.on .batch-check{background:var(--amber-deep);border-color:var(--amber-deep)}
+.batch-price-col{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.batch-last-tag{font-size:10px;font-weight:700;color:var(--amber-deep);background:var(--amber-soft);padding:1px 5px;border-radius:4px;line-height:1.3}
+.batch-stepper{flex:none;display:flex;align-items:center;gap:4px;margin-left:4px}
+.batch-stepper .oi-qty-input{width:46px}
+.batch-ft{align-items:center;justify-content:space-between;border-top:1px solid var(--line)}
+.batch-summary{font-size:13px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.batch-ft-btns{display:flex;gap:8px}
+.batch-ft-btns .btn{flex:none;min-width:86px}
+
+.pm-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 12px}
+.pm-filter-pill{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);color:#5B6674;font-size:12px;font-weight:600;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.pm-filter-pill span{font-size:11px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.pm-filter-pill:hover{border-color:var(--amber-deep);color:var(--amber-deep)}
+.pm-filter-pill.on{border-color:var(--amber-deep);background:var(--amber-soft);color:var(--amber-deep)}
+.pm-filter-pill.on span{color:var(--amber-deep)}
+
+.cust-row-actions{display:none;align-items:center;gap:6px;flex:none;margin-left:6px}
+.cust-row-actions .btn{min-height:28px;padding:0 10px;font-size:12px}
+@media(min-width:900px){
+  .customers-view .cust-row-actions{display:flex}
+  .customers-view .list-item .chevron{display:none}
+}
+body.dns-desktop .customers-view .cust-row-actions{display:flex}
+body.dns-desktop .customers-view .list-item .chevron{display:none}

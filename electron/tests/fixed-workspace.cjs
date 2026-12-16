@@ -98,7 +98,7 @@ app.whenReady().then(async()=>{
     await js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0');await pause(120);assert.equal(await js('DNSDesktop.mode'),'detail');assert.equal(await js('DNSDesktop.state.selectedId'),id);
   });
   await check('fixed panes and visible labels fit desktop and minimum-size windows',async()=>{
-    await nav('#/home');await js('document.querySelector("#dispatch-collection [data-act=clear]").click();document.querySelector("#dispatch-collection [data-range=today]").click();void 0');await pause(2300);
+    await nav('#/home');await js('document.querySelector("#dispatch-collection [data-act=clear-kw]").click();document.querySelector("#dispatch-collection [data-range=today]").click();void 0');await pause(2300);
     for(const [w,h] of [[1920,1080],[1440,900],[1024,680]]){
       win.setContentSize(w,h);await pause(250);
       const layout=await js(`(()=>{const ids=['dispatch-panel','statistics-panel'];const rects=ids.map(id=>{const r=document.getElementById(id).getBoundingClientRect();return {id,left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};});return {rects,width:innerWidth,height:innerHeight,scroll:document.documentElement.scrollWidth,markers:[...document.querySelectorAll('.scene-marker:not([hidden])')].map(el=>{const r=el.getBoundingClientRect();return {kind:el.dataset.sceneModule,left:r.left,top:r.top,right:r.right,bottom:r.bottom,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('.scene-marker')===el};})};})()`);

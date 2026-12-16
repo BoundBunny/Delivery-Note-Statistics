@@ -3,7 +3,23 @@
 (function (root) {
   const KEY = 'sd_v1_scan_session_v2';
   const copy = value => JSON.parse(JSON.stringify(value));
-  const money = value => value !== '' && value != null && Number.isFinite(Number(value)) && Number(value) >= 0 && Number.isSafeInteger(Math.round(Number(value) * 100));
+  const money = value => {
+    if (typeof isValidMoney === 'function') return isValidMoney(value);
+    if (value === '' || value == null || typeof value === 'boolean') return false;
+    let num;
+    if (typeof value === 'string') {
+      const s = value.trim();
+      if (!/^(?:\d+(?:\.\d{1,2}0*)?|\.\d{1,2}0*)$/.test(s)) return false;
+      num = Number(s);
+    } else if (typeof value === 'number') {
+      num = value;
+    } else {
+      return false;
+    }
+    if (!Number.isFinite(num) || num < 0) return false;
+    const c = Math.round(num * 100);
+    return Number.isSafeInteger(c) && Number((c / 100).toFixed(2)) === num;
+  };
   // Exact decimal rounding from util.js; the float fallback only serves isolated module tests.
   const cents = (qty, price) => typeof amountCents === 'function' ? amountCents(qty, price) : Math.round(Number(qty) * Number(price) * 100);
   const validCode = code => typeof code === 'string' && code.length > 0 && code.length <= 128 && !/[\x00-\x20\x7f]/.test(code);
@@ -125,7 +141,7 @@
         if (!['qty', 'price', 'remark'].includes(field)) throw new Error('不支持的修改');
         const candidate = { ...item, [field]: value };
         if (field !== 'remark' && (!money(candidate.price) || !Number.isFinite(Number(candidate.qty)) || Number(candidate.qty) <= 0
-          || !Number.isSafeInteger(cents(candidate.qty, candidate.price)))) throw new Error('数量须大于 0，单价须非负，金额不能超出范围');
+          || !Number.isSafeInteger(cents(candidate.qty, candidate.price)))) throw new Error('数量须大于 0，单价须非负且最多两位小数，金额不能超出范围');
         Object.assign(item, candidate); if (field === 'price') { item.manualPrice = true; item.needsPrice = false; }
         item.amount = cents(item.qty, item.price) / 100;
         history = []; touch(); persist();

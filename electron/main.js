@@ -28,6 +28,7 @@ const fsp = fs.promises;
 const { createDataStore } = require('./lib/data-store.js');
 const { buildBackupArchive, prepareBackupImport, removeImportFolder } = require('./lib/backup-archive.js');
 const { randomUUID } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 
 // 开发与 app.asar 内使用相同目录关系；保留业务存储键和 Electron 应用名。
 const WEB_ROOT = path.join(__dirname, 'webapp');
@@ -103,7 +104,50 @@ function resolveImageDir(dir) {
   const value = dir == null ? '' : String(dir).trim();
   return path.resolve(value || defaultImageDir());
 }
-const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.avif']);
+const BUNDLE_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.avif']);
+const LOCAL_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.avif']);
+const approvedImageDirs = new Set();
+const approvedImageFiles = new Set();
+function isUncPath(p) {
+  return /^(?:\\\\|\/\/)/.test(String(p || '').trim());
+}
+function normComparePath(p) {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+function isWithinRoot(targetPath, rootDir) {
+  if (!targetPath || !rootDir) return false;
+  const target = normComparePath(targetPath);
+  const root = normComparePath(rootDir);
+  return target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+function allowedImageRoots() {
+  const roots = [defaultImageDir(), currentImageDir(), ...approvedImageDirs];
+  if (process.env.DNS_TEST_IMAGE_DIR) roots.push(path.dirname(path.resolve(process.env.DNS_TEST_IMAGE_DIR)));
+  if (process.env.DNS_TEST_USER_DATA) roots.push(path.dirname(path.resolve(process.env.DNS_TEST_USER_DATA)));
+  return roots.filter(dir => dir && !isUncPath(dir));
+}
+function isAllowedLocalImage(filePath) {
+  const raw = String(filePath || '').trim();
+  if (!raw || isUncPath(raw) || !path.isAbsolute(raw)) return false;
+  const ext = path.extname(raw).toLowerCase();
+  if (!LOCAL_IMAGE_EXTS.has(ext)) return false;
+  if (approvedImageFiles.has(normComparePath(raw))) return true;
+  return allowedImageRoots().some(root => isWithinRoot(raw, root));
+}
+function registerExistingProductImages(store) {
+  try {
+    const raw = store && store.get('sd_v1_products');
+    const list = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      const img = item && typeof item.image === 'string' ? item.image.trim() : '';
+      if (img && path.isAbsolute(img) && !isUncPath(img) && LOCAL_IMAGE_EXTS.has(path.extname(img).toLowerCase())) {
+        approvedImageFiles.add(normComparePath(img));
+      }
+    }
+  } catch (_) { /* ignore */ }
+}
 function imageMime(p) {
   const map = {
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
@@ -456,12 +500,9 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      // 前端使用 window.__fileCallbacks 回调机制在「同一 window」上传回文件内容，
-      // 因此关闭 contextIsolation；node 能力仍隔离（nodeIntegration=false），
-      // 只通过 preload 暴露受控的 window.Android。纯本地离线应用，风险可控。
-      contextIsolation: false,
+      contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       additionalArguments: process.argv.includes('--dev') ? ['--dns-dev'] : []
     }
@@ -561,6 +602,13 @@ function goto(hash) {
  * 渲染进程通过 preload 的 window.__DNSStorage 访问，接口与 localStorage 一致。
  * 写入立刻落到安装目录下的文件，并按需在目录外留备份。
  */
+const STORAGE_KEY_RE = /^sd_[a-z0-9_:-]{1,64}$/i;
+const MAX_STORAGE_VALUE_CHARS = 64 * 1024 * 1024;
+function assertStorageKey(key) {
+  const name = String(key || '');
+  if (!STORAGE_KEY_RE.test(name)) throw new Error('不支持的存储键名');
+  return name;
+}
 ipcMain.on('sd:storage:snapshot', (event) => {
   try {
     const store = getDataStore();
@@ -570,24 +618,32 @@ ipcMain.on('sd:storage:snapshot', (event) => {
   }
 });
 ipcMain.on('sd:storage:get', (event, key) => {
-  try { event.returnValue = getDataStore().get(String(key)); } catch (_) { event.returnValue = null; }
+  try { event.returnValue = getDataStore().get(assertStorageKey(key)); } catch (_) { event.returnValue = null; }
 });
 ipcMain.on('sd:storage:set', (event, key, value) => {
   try {
-    getDataStore().set(String(key), value);
+    const name = assertStorageKey(key);
+    if (value != null && String(value).length > MAX_STORAGE_VALUE_CHARS) throw new Error('写入数据体积超出上限');
+    getDataStore().set(name, value);
     event.returnValue = { ok: true };
   } catch (err) {
     event.returnValue = { ok: false, error: String(err && err.message || err) };
   }
 });
 ipcMain.on('sd:storage:remove', (event, key) => {
-  try { getDataStore().remove(String(key)); event.returnValue = { ok: true }; } catch (err) {
+  try { getDataStore().remove(assertStorageKey(key)); event.returnValue = { ok: true }; } catch (err) {
     event.returnValue = { ok: false, error: String(err && err.message || err) };
   }
 });
 ipcMain.on('sd:storage:migrate', (event, legacy) => {
   try {
-    const result = getDataStore().migrateLegacy(legacy || {});
+    const filtered = {};
+    if (legacy && typeof legacy === 'object') {
+      for (const [k, v] of Object.entries(legacy)) {
+        if (STORAGE_KEY_RE.test(k) && typeof v === 'string' && v.length <= MAX_STORAGE_VALUE_CHARS) filtered[k] = v;
+      }
+    }
+    const result = getDataStore().migrateLegacy(filtered);
     event.returnValue = { ok: true, migrated: result.migrated || 0 };
   } catch (err) {
     event.returnValue = { ok: false, error: String(err && err.message || err), migrated: 0 };
@@ -606,6 +662,7 @@ function storageInfo() {
   return {
     dataDir: store.dataDir,
     backupDir: store.backupDir,
+    desktopAssetsUrl: pathToFileURL(path.join(__dirname, 'renderer') + path.sep).href,
     keys: store.keys().length,
     restored: store.status.restored,
     restoredFrom: store.status.restoredFrom,
@@ -667,8 +724,10 @@ ipcMain.handle('sd:setCloseAction', async (_e, action) => {
 });
 
 /* ---------- 原生桥：saveFile ---------- */
+const WIN_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 function safeFileName(value, fallback='文件.bin') {
-  const name=String(value||'').replace(/[\\/<>:"|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').trim();
+  let name=String(value||'').replace(/[\\/<>:"|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').trim();
+  if (WIN_RESERVED_NAME.test(name)) name = '_' + name;
   return name||fallback;
 }
 async function writeExportBytes(target, bytes, atomic) {
@@ -711,7 +770,7 @@ ipcMain.handle('sd:saveFile', async (_e, { fileName, mime, base64 }) => {
 /* Back up actual image originals, never the display thumbnail protocol. */
 ipcMain.handle('sd:exportBackup', async (_e, { json, fileName }) => {
   try {
-    const archive = await buildBackupArchive(json, WEB_ROOT);
+    const archive = await buildBackupArchive(json, WEB_ROOT, { isAllowedFile: isAllowedLocalImage, disallowSvg: true });
     const result = await saveExportBytes(fileName || '送货宝备份.zip', archive.bytes, true);
     return { ...result, imageCount: archive.imageCount };
   } catch (error) { return { ok: false, error: String(error.message || error) }; }
@@ -728,7 +787,11 @@ ipcMain.handle('sd:pickBackup', async () => {
     }
     const prepared = await prepareBackupImport(chosen, defaultImageDir(), decodeImportText);
     let token;
-    if (prepared.folder) { token = randomUUID(); pendingBackupImports.set(token, { folder: prepared.folder, root: prepared.root }); }
+    if (prepared.folder) {
+      approvedImageDirs.add(path.resolve(prepared.folder));
+      token = randomUUID();
+      pendingBackupImports.set(token, { folder: prepared.folder, root: prepared.root });
+    }
     return { ok: true, text: prepared.text, token, imageCount: prepared.imageCount };
   } catch (error) { return { ok: false, error: String(error.message || error) }; }
 });
@@ -866,15 +929,22 @@ ipcMain.handle('sd:getDefaultImageDir', async () => defaultImageDir());
 // 选择图片存储文件夹
 ipcMain.handle('sd:chooseImageDir', async () => {
   try {
-    if (process.env.DNS_TEST_IMAGE_DIR) return path.resolve(process.env.DNS_TEST_IMAGE_DIR);
+    if (process.env.DNS_TEST_IMAGE_DIR) {
+      const testDir = path.resolve(process.env.DNS_TEST_IMAGE_DIR);
+      approvedImageDirs.add(testDir);
+      return testDir;
+    }
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
       title: '选择商品图片存储文件夹',
       properties: ['openDirectory', 'createDirectory']
     });
     if (canceled || !filePaths || !filePaths.length) return '';
+    const picked = path.resolve(filePaths[0]);
+    if (isUncPath(picked)) return '';
+    approvedImageDirs.add(picked);
     // 用户改了图片目录 → 后端备份范围跟着更新
     try { syncImageDirs(); } catch (_) { /* ignore */ }
-    return filePaths[0];
+    return picked;
   } catch (_) {
     return '';
   }
@@ -883,8 +953,19 @@ ipcMain.handle('sd:chooseImageDir', async () => {
 // 在系统中打开图片目录
 ipcMain.handle('sd:openImageDir', async (_e, dir) => {
   try {
-    const target = resolveImageDir(dir);
-    await fsp.mkdir(target, { recursive: true });
+    const raw = dir == null ? '' : String(dir).trim();
+    if (isUncPath(raw)) return { ok: false, error: '不支持打开网络共享路径' };
+    const target = resolveImageDir(raw);
+    if (isUncPath(target)) return { ok: false, error: '不支持打开网络共享路径' };
+    if (!allowedImageRoots().some(root => isWithinRoot(target, root))) {
+      return { ok: false, error: '只能打开已授权的商品图片文件夹' };
+    }
+    if (fs.existsSync(target)) {
+      const st = await fsp.stat(target);
+      if (!st.isDirectory()) return { ok: false, error: '目标路径不是有效的文件夹' };
+    } else {
+      await fsp.mkdir(target, { recursive: true });
+    }
     const errMsg = await shell.openPath(target);
     return errMsg ? { ok: false, error: errMsg } : { ok: true, path: target };
   } catch (err) {
@@ -901,7 +982,7 @@ ipcMain.handle('sd:pickProductImage', async (_e, dir) => {
         title: '选择商品图片',
         properties: ['openFile'],
         filters: [
-          { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif'] },
+          { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'] },
           { name: '所有文件', extensions: ['*'] }
         ]
       });
@@ -909,11 +990,16 @@ ipcMain.handle('sd:pickProductImage', async (_e, dir) => {
       src = filePaths[0];
     }
     const ext = path.extname(src).toLowerCase();
-    if(!IMAGE_EXTS.has(ext))return {ok:false,error:'请选择受支持的图片文件'};
-    const destDir = resolveImageDir(dir);
+    if (!LOCAL_IMAGE_EXTS.has(ext)) return { ok: false, error: '请选择受支持的位图图片文件' };
+    const rawDir = dir == null ? '' : String(dir).trim();
+    if (isUncPath(rawDir)) return { ok: false, error: '不支持网络共享图片目录' };
+    const destDir = resolveImageDir(rawDir);
+    if (isUncPath(destDir)) return { ok: false, error: '不支持网络共享图片目录' };
     await fsp.mkdir(destDir, { recursive: true });
     const destPath = path.join(destDir, 'product_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + ext);
     await fsp.copyFile(src, destPath);
+    approvedImageDirs.add(destDir);
+    approvedImageFiles.add(normComparePath(destPath));
     // 新图片落到目录里后立刻纳入备份范围
     try { syncImageDirs(); getDataStore().backupImages([destDir]); } catch (_) { /* ignore */ }
     return { ok: true, path: destPath };
@@ -922,7 +1008,7 @@ ipcMain.handle('sd:pickProductImage', async (_e, dir) => {
   }
 });
 
-// sdimg://local/?p=<encoded absPath>  →  返回本地图片文件内容
+// sdimg://local/?p=<encoded absPath>  →  返回受管目录内的本地图片文件内容
 // sdimg://bundle/?p=<encoded relative path under webapp/>  →  返回随应用打包的内置商品图片
 function registerImageProtocol() {
   protocol.handle('sdimg', async request => {
@@ -933,14 +1019,14 @@ function registerImageProtocol() {
         const rel = String(raw).replace(/\\/g, '/').replace(/^\/+/, '');
         const target = path.normalize(path.join(WEB_ROOT, rel));
         const root = path.normalize(WEB_ROOT) + path.sep;
-        if (!target.startsWith(root) || !IMAGE_EXTS.has(path.extname(target).toLowerCase())) {
+        if (!target.startsWith(root) || !BUNDLE_IMAGE_EXTS.has(path.extname(target).toLowerCase())) {
           return new Response('', { status: 403 });
         }
         const { data, mime, cacheable } = await readImageForDisplay(target);
         return new Response(data, { headers: { 'content-type': mime, 'cache-control': cacheable ? 'public, max-age=86400' : 'no-store' } });
       }
       const filePath = path.normalize(raw);
-      if (!filePath || !path.isAbsolute(filePath) || !IMAGE_EXTS.has(path.extname(filePath).toLowerCase())) {
+      if (!isAllowedLocalImage(filePath)) {
         return new Response('', { status: 403 });
       }
       const { data, mime, cacheable } = await readImageForDisplay(filePath);
@@ -1041,6 +1127,8 @@ function initStorage() {
     // 图片绝对路径失效（换了安装位置）时按文件名重新指向当前图片目录
     try { store.repairImagePaths([defaultImageDir(), currentImageDir()]); }
     catch (_) { /* ignore */ }
+    // 启动已落盘的既有商品图片路径纳入受信任读取范围，兼容老版本升级记录
+    registerExistingProductImages(store);
     // 备份范围纳入当前图片目录（商品图跟着数据一起留档）
     try { syncImageDirs(); } catch (_) { /* ignore */ }
     // 立刻把当前状态写一份目录外备份，作为首次运行的基线

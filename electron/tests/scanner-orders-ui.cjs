@@ -34,8 +34,9 @@ app.whenReady().then(async () => {
   await wait('!!window.DNSDesktop?.ready && !!window.ScanOrders'); win.show(); win.focus(); win.setContentSize(1440, 950); win.webContents.setBackgroundThrottling(false);
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => { if (/^https?:/i.test(details.url)) requests.push(details.url); callback({ cancel: false }); });
   await js(`Store.clearAll(); DNSDesktop.setSceneEnabled(false); window.scanFixture = { customer: Store.upsertCustomer({name:'扫码验证便利店',phone:'0012345'}), water:Store.upsertProduct({name:'扫码验证饮用水',barcode:'0012345678901',spec:'500ml',unit:'瓶',price:2}), missing:Store.upsertProduct({name:'待定价商品',barcode:'0012345678902',unit:'袋'}) }; void 0`);
-  await check('version 2.0.0 appears in runtime and navigation', async () => {
-    assert.equal(require('../package.json').version, '2.0.0'); assert.equal(await js('document.querySelector(".navigation .version").textContent'), 'V 2.0.0');
+  const expectedVersion = require('../package.json').version;
+  await check('package version appears in runtime and navigation', async () => {
+    assert.match(expectedVersion, /^\d+\.\d+\.\d+$/); assert.equal(await js('document.querySelector(".navigation .version").textContent'), 'V ' + expectedVersion);
   });
   await check('first HID keyboard scan opens a new draft; three scans produce one three-unit row', async () => {
     await js('document.activeElement.blur(); void 0'); await scan('0012345678901'); await wait('location.hash === "#/order/scan" && !!document.querySelector("[data-scan-input]")');
@@ -136,7 +137,7 @@ app.whenReady().then(async () => {
     await js('DNSDesktop.navigate("#/order/new");void 0'); await wait('!!document.querySelector("#view-container .view")?.__draft');
     assert.equal(await js('document.querySelector("#view-container .view").__draft.items.length'), 0);
     await js('document.querySelector("#view-container .view").__saved=true;DNSDesktop.navigate("#/settings");void 0'); await pause(100);
-    assert.equal(await js('document.querySelector(".settings-about-row .settings-row-value").textContent'), 'v2.0.0');
+    assert.equal(await js('document.querySelector(".settings-about-row .settings-row-value").textContent'), 'v' + expectedVersion);
   });
   await check('ordinary numeric typing in a manual order field never starts automatic scanner entry', async () => {
     await js('DNSDesktop.navigate("#/order/new");void 0'); await wait('!!document.querySelector("#view-container .view")?.__draft');

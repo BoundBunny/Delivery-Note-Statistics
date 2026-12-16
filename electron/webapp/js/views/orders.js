@@ -69,7 +69,7 @@ Views.orders = {
       </div>
       <div class="searchbar">
         <input class="input" placeholder="搜索单号 / 客户名称" data-role="kw" value="${esc(st.kw)}">
-        <button class="btn btn-ghost btn-sm" data-act="clear">清空</button>
+        <button class="btn btn-ghost btn-sm" data-act="clear-kw">清空</button>
         ${options.desktop ? '<button class="icbtn orders-export" data-act="export" title="导出当前筛选的送货单" aria-label="导出当前筛选的送货单"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg></button>' : ''}
       </div>
       <div class="${st.range==='custom'?'':'hidden'}" data-role="custom" style="display:flex;gap:8px;margin:0 16px 10px;align-items:center">
@@ -107,7 +107,7 @@ Views.orders = {
         return;
       }
       if(e.target.closest('[data-act="clear-customer-filter"]')){st.customerId='';syncCustomerFilter();apply();return;}
-      if (e.target.closest('[data-act="clear"]')) {
+      if (e.target.closest('[data-act="clear-kw"],[data-act="clear"]')) {
         clearTimeout(kwTimer);
         st.kw = ''; $('[data-role="kw"]', el).value = '';
         apply();

@@ -77,8 +77,8 @@ test('decimal quantities add exactly and merged amount is rounded once from merg
   const plan = planner();
   const fractional = plan([item({ qty: '0.1', amount: 0.2 })], added({ qty: '0.2', amount: 0.4 }));
   assert.equal(fractional.item.qty, '0.3'); assert.equal(fractional.item.amount, 0.6);
-  const rounding = plan([item({ qty: '1', price: '0.125', amount: 0.13 })], added({ qty: '1', price: '0.125', amount: 0.13 }));
-  assert.equal(rounding.item.qty, '2'); assert.equal(rounding.item.amount, 0.25);
+  const rounding = plan([item({ qty: '0.5', price: '0.25', amount: 0.13 })], added({ qty: '0.5', price: '0.25', amount: 0.13 }));
+  assert.equal(rounding.item.qty, '1'); assert.equal(rounding.item.amount, 0.25);
 });
 
 test('zero-priced products can merge and stale incoming display amounts are recalculated', () => {
@@ -89,7 +89,7 @@ test('zero-priced products can merge and stale incoming display amounts are reca
 
 test('invalid new quantities and prices are rejected before any mutation', () => {
   const plan = planner(), rows = [item()], before = JSON.stringify(rows);
-  for (const patch of [{ name: '' }, { qty: '' }, { qty: '0' }, { qty: '-1' }, { qty: 'bad' }, { qty: 'Infinity' }, { price: '-1' }, { price: 'bad' }]) assert.throws(() => plan(rows, added(patch)));
+  for (const patch of [{ name: '' }, { qty: '' }, { qty: '0' }, { qty: '-1' }, { qty: 'bad' }, { qty: 'Infinity' }, { price: '' }, { price: '-1' }, { price: 'bad' }, { price: '0.125' }, { price: '1.005' }]) assert.throws(() => plan(rows, added(patch)));
   assert.equal(JSON.stringify(rows), before);
 });
 

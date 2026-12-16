@@ -31,7 +31,7 @@ app.whenReady().then(async () => {
   await wait('!!window.DNSDesktop?.ready'); win.setContentSize(1440, 1000); win.webContents.setBackgroundThrottling(false);
   const photo = path.join(temp, 'water.png'); fs.writeFileSync(photo, nativeImage.createFromBitmap(Buffer.alloc(12 * 12 * 4, 200), { width: 12, height: 12 }).toPNG());
   await js(`Store.clearAll();DNSDesktop.setSceneEnabled(false);window.fixture={customer:Store.upsertCustomer({name:'列表关联客户',phone:'00123'}),product:Store.upsertProduct({name:'怡宝测试饮用水',unit:'瓶',spec:'555ml',price:2,image:${JSON.stringify(photo)}}),orders:[]};
-    Store.transaction(()=>{for(let i=0;i<8;i++){const items=Array.from({length:i===6?35:i===0?2:1},(_,j)=>({pid:fixture.product.id,name:fixture.product.name,spec:fixture.product.spec,unit:'瓶',qty:1,price:j===1?0.125:2,amount:j===1?0.13:2}));fixture.orders.push(Store.addOrder({no:'PREVIEW-'+(8-i),date:todayStr(),createdAt:Date.now()-i*1000,customer:i%2?null:fixture.customer,items,total:items.reduce((sum,item)=>sum+Math.round(item.amount*100),0)/100}))}});Store.importJSON(Store.exportJSON());DNSDesktop.refresh();void 0`);
+    Store.transaction(()=>{for(let i=0;i<8;i++){const items=Array.from({length:i===6?35:i===0?2:1},(_,j)=>({pid:fixture.product.id,name:fixture.product.name,spec:fixture.product.spec,unit:'瓶',qty:j===1?0.5:1,price:j===1?0.25:2,amount:j===1?0.13:2}));fixture.orders.push(Store.addOrder({no:'PREVIEW-'+(8-i),date:todayStr(),createdAt:Date.now()-i*1000,customer:i%2?null:fixture.customer,items,total:items.reduce((sum,item)=>sum+Math.round(item.amount*100),0)/100}))}});Store.importJSON(Store.exportJSON());DNSDesktop.refresh();void 0`);
   const fixture = await js('fixture');
   await check('home has no permanent current-order panel even when records exist', async () => {
     assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
     assert.ok(Math.abs(state.p.top + state.anchor - (state.r.top + state.r.bottom) / 2) <= 3);
     assert.equal(await js('location.hash'), hash); assert.equal(await js('DNSDesktop.mode'), 'orders'); assert.equal(await js('Store.revision'), before);
     assert.ok((await js('document.querySelector("#selection-summary").textContent')).includes('PREVIEW-8'));
-    assert.ok((await js('document.querySelector("#selection-summary").textContent')).includes('0.125'));
+    assert.ok((await js('document.querySelector("#selection-summary").textContent')).includes('0.25'));
     assert.equal(await js('document.querySelector(".selection-source").getAttribute("aria-controls")'), 'context-panel');
     assert.equal(await js('document.querySelector("#context-panel").classList.contains("selection-entering")'), true);
     await pause(320);fs.writeFileSync(path.join(OUT, 'linked-first-row.png'), (await win.webContents.capturePage()).toPNG());
@@ -99,7 +99,7 @@ app.whenReady().then(async () => {
     await js('DNSDesktop.restoreWorkspace();void 0'); await pause(100); assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
   });
   await check('statistics can show a row-attached preview without switching to the full-detail route', async () => {
-    win.setContentSize(1440, 1000); await pause(100); await nav('#/stats'); await click(source(1)); await pause(200);
+    win.setContentSize(1440, 1000); await pause(100); await nav('#/stats'); await click(source(1)); await pause(240);
     assert.equal(await js('DNSDesktop.mode'), 'stats'); assert.equal(await js('location.hash'), '#/stats'); fit(await geometry());
     await click('[data-action=selection-close]'); await nav('#/home');
   });

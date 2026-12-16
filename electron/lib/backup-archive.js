@@ -82,17 +82,23 @@ function imageData(src) {
   if (!ext || !bytes.length || bytes.length > MAX_ENTRY || bytes.toString('base64').replace(/=+$/, '') !== match[2].replace(/=+$/, '')) throw new Error('备份图片内容不正确或过大');
   return { bytes, ext };
 }
-async function originalImage(src, bundleRoot) {
+function isUncPath(p) { return /^(?:\\\\|\/\/)/.test(String(p || '')); }
+async function originalImage(src, bundleRoot, options) {
   if (src.startsWith('data:')) return imageData(src);
   let file = src;
+  let fromBundle = false;
   if (src.startsWith('bundle:')) {
     file = path.resolve(bundleRoot, src.slice(7));
     if (!file.startsWith(path.resolve(bundleRoot) + path.sep)) throw new Error('内置图片路径不正确');
+    fromBundle = true;
   } else if (/^file:/i.test(src)) file = fileURLToPath(src);
   else if (/^sdimg:/i.test(src)) { const url = new URL(src); if (url.hostname !== 'local') throw new Error('图片地址不正确'); file = url.searchParams.get('p'); }
-  if (!file || !path.isAbsolute(file)) throw new Error('商品图片不是可读取的本地原文件：' + src);
+  if (!file || !path.isAbsolute(file) || isUncPath(file)) throw new Error('商品图片不是可读取的本地原文件：' + src);
+  if (!fromBundle && options && typeof options.isAllowedFile === 'function' && !options.isAllowedFile(file)) {
+    throw new Error('商品图片路径未授权或不在商品图片目录内：' + src);
+  }
   const originalExt = path.extname(file).slice(1).toLowerCase(), ext = originalExt === 'jpeg' ? 'jpg' : originalExt;
-  if (!MIME[ext]) throw new Error('不支持的商品图片格式：' + src);
+  if (!MIME[ext] || (!fromBundle && options && options.disallowSvg && ext === 'svg')) throw new Error('不支持的商品图片格式：' + src);
   try {
     const stat = await fs.promises.stat(file);
     if (!stat.isFile() || !stat.size || stat.size > MAX_ENTRY) throw new Error('图片为空或过大');
@@ -100,14 +106,14 @@ async function originalImage(src, bundleRoot) {
   } catch (error) { throw new Error('无法读取商品图片原文件，备份未导出：' + src + '（' + error.message + '）'); }
 }
 
-async function buildBackupArchive(json, bundleRoot) {
+async function buildBackupArchive(json, bundleRoot, options) {
   const backup = JSON.parse(json);
   if (backup.app !== 'songhuodan' || backup.version !== 2 || backup.kind !== 'portable' || !Array.isArray(backup.data?.products)) throw new Error('不是有效的换机备份数据');
   const images = new Map(), cache = new Map();
   for (const record of imageRecords(backup)) {
     if (!record.image) continue;
     if (typeof record.image !== 'string') throw new Error('商品图片资料不正确');
-    if (!cache.has(record.image)) cache.set(record.image, await originalImage(record.image, bundleRoot));
+    if (!cache.has(record.image)) cache.set(record.image, await originalImage(record.image, bundleRoot, options));
     const { bytes, ext } = cache.get(record.image), name = 'images/' + hash(bytes) + '.' + ext;
     images.set(name, bytes); record.image = 'backup:' + name;
   }

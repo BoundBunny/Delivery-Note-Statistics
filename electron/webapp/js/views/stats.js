@@ -184,7 +184,7 @@ Views.stats = {
             <div class="pr-rank${idx < 3 ? ' pr-rank--top' : ''}">${idx + 1}</div>
             <div class="pr-thumbwrap">
               <span class="pr-thumb pr-thumb--ph" aria-hidden="true">${esc(name.slice(0, 1))}</span>
-              ${r.image ? `<img class="pr-thumb pr-thumb--img" src="${esc(productImageUrl(r.image))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}
+              ${r.image ? `<img class="pr-thumb pr-thumb--img" src="${esc(productImageUrl(r.image))}" alt="" loading="lazy" decoding="async" data-img-fallback="remove">` : ''}
             </div>
             <div class="pr-main">
               <div class="pr-title" title="${esc(name)}">${esc(name)}${r.archived ? ' <span class="pr-badge pr-badge--off">已下架</span>' : ''}</div>
@@ -324,8 +324,11 @@ Views.stats = {
       }
     });
     el.addEventListener('change', e => {
-      if (e.target.matches('[data-role="from"]')) { st.from = e.target.value; render(); }
-      if (e.target.matches('[data-role="to"]')) { st.to = e.target.value; render(); }
+      if (e.target.matches('[data-role="from"],[data-role="to"]')) {
+        st.from = $('[data-role="from"]', el).value;
+        st.to = $('[data-role="to"]', el).value;
+        render();
+      }
       if (e.target.matches('[data-role="billYm"]')) { st.billYm = e.target.value; render(); }
     });
 

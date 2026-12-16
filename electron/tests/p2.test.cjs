@@ -71,13 +71,15 @@ test('CSV text formula prefixes are neutralized while quantity, price and amount
   assert.ok(rows.every(row => row.length === 13));
 });
 
-test('customer and product CSV APIs apply the same formula protection', () => {
+test('customer and product CSV APIs apply the same formula protection and enforce two-decimal prices', () => {
   const { store } = boot();
   store.upsertCustomer({ name: ' \t=1+1', phone: '+123', remark: '\ttext' });
-  store.upsertProduct({ name: '@商品', code: '-CODE', barcode: '00123', price: 0.125, remark: '\rline' });
+  assert.throws(() => store.upsertProduct({ name: '超精度商品', price: 0.125 }), /两位小数/);
+  assert.throws(() => store.upsertProduct({ name: '超精度成本', cost: 1.005 }), /两位小数/);
+  store.upsertProduct({ name: '@商品', code: '-CODE', barcode: '00123', price: 1.25, remark: '\rline' });
   const customer = csvRows(store.customersCSV())[1], product = csvRows(store.productsCSV())[1];
   assert.equal(customer[1], "' \t=1+1"); assert.equal(customer[2], "'+123"); assert.equal(customer[5], "'\ttext");
-  assert.equal(product[0], "'-CODE"); assert.equal(product[1], '00123'); assert.equal(product[2], "'@商品"); assert.equal(product[5], '0.125');
+  assert.equal(product[0], "'-CODE"); assert.equal(product[1], '00123'); assert.equal(product[2], "'@商品"); assert.equal(product[5], '1.25');
 });
 
 test('CSV quotes bare carriage returns, multiline remarks, quotes, separators and surrounding whitespace', () => {

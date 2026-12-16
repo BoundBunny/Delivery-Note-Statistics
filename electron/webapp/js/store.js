@@ -631,10 +631,28 @@ const Store = (() => {
       if (barcode && d.products.some(product => product.id !== data.id && String(product.barcode || '').trim() === barcode)) throw new Error('该条码已被其他商品使用，请检查后再保存');
     }
   }
+  /* 单价/成本价严格限制到「分」（非负，最多 2 位小数） */
+  function validMoney(value) {
+    if (typeof isValidMoney === 'function') return isValidMoney(value);
+    if (value === '' || value == null || typeof value === 'boolean') return false;
+    let num;
+    if (typeof value === 'string') {
+      const s = value.trim();
+      if (!/^(?:\d+(?:\.\d{1,2}0*)?|\.\d{1,2}0*)$/.test(s)) return false;
+      num = Number(s);
+    } else if (typeof value === 'number') {
+      num = value;
+    } else {
+      return false;
+    }
+    if (!Number.isFinite(num) || num < 0) return false;
+    const cents = Math.round(num * 100);
+    return Number.isSafeInteger(cents) && Number((cents / 100).toFixed(2)) === num;
+  }
   function upsertProduct(data) {
     if (!data || typeof data.name !== 'string' || !data.name.trim()) throw new Error('请填写商品名称');
     ['price','cost'].forEach(key => {
-      if (data[key] != null && (typeof data[key] !== 'number' || !Number.isFinite(data[key]) || data[key] < 0 || !Number.isSafeInteger(Math.round(data[key] * 100)))) throw new Error('商品单价和成本价须为有效的非负金额');
+      if (data[key] != null && (typeof data[key] !== 'number' || !validMoney(data[key]))) throw new Error('商品单价和成本价须为有效的非负金额，且最多保留两位小数');
     });
     if (data.id && getProduct(data.id)) {
       const current = getProduct(data.id);
@@ -705,6 +723,9 @@ const Store = (() => {
     if (!data || !data.no || d.orders.some(o => o.no === data.no)) throw new Error('单号已存在，请重新生成单号后保存');
     const o = { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), ...data };
     if(d.orders.some(record=>record.id===o.id))throw new Error('单据标识已存在，不能重复保存');
+    if (!Array.isArray(o.items) || o.items.some(it => !it || typeof it.price !== 'number' || !validMoney(it.price))) {
+      throw new Error('商品单价须为有效的非负金额，且最多保留两位小数');
+    }
     validateSnapshot({orders:[o]});
     d.orders.unshift(o);
     persist();
@@ -714,7 +735,11 @@ const Store = (() => {
     const o = getOrder(id);
     if (!o) return null;
     if (data.no && d.orders.some(other => other.id !== id && other.no === data.no)) throw new Error('单号已存在，不能覆盖其他单据');
-    validateSnapshot({orders:[{...o,...data}]});
+    const merged = {...o,...data};
+    if (!Array.isArray(merged.items) || merged.items.some(it => !it || typeof it.price !== 'number' || !validMoney(it.price))) {
+      throw new Error('商品单价须为有效的非负金额，且最多保留两位小数');
+    }
+    validateSnapshot({orders:[merged]});
     Object.assign(o, data, { updatedAt: Date.now() });
     persist();
     return o;
@@ -775,8 +800,8 @@ const Store = (() => {
   }
   function setLastPrice(custId, pid, price) {
     if (!custId || !pid || price == null || price === '') return;
-    const value=Number(price);
-    if(!Number.isFinite(value)||value<0||!Number.isSafeInteger(Math.round(value*100)))throw new Error('一客一价须为有效的非负金额');
+    if (!validMoney(price)) throw new Error('一客一价须为有效的非负金额，且最多保留两位小数');
+    const value = Number(price);
     d.lastPrices[custId + ':' + pid] = value;
     persist();
   }
@@ -892,7 +917,7 @@ const Store = (() => {
       // a successful data replacement reported as a failed restore.
       flags.forEach(flag => { if (LS.getItem(flag) !== '1') LS.setItem(flag, '1'); });
       Object.keys(K).forEach(k => { d[k] = src[k] != null ? src[k] : JSON.parse(JSON.stringify(DEFAULTS[k])); });
-      d.settings = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.settings)), d.settings);
+      d.settings = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.settings)), d.settings, { imageDir: '' });
       persist();
     } catch (error) {
       restoreCommitted();
@@ -1112,9 +1137,8 @@ const Store = (() => {
       if (v == null) return undefined;
       const s = String(v).trim();
       if (s === '') return undefined;
-      const n = Number(s);
-      if (!Number.isFinite(n) || n < 0 || !Number.isSafeInteger(Math.round(n * 100))) throw new Error('文件中存在无效单价或成本价，已取消整批导入');
-      return n;
+      if (!validMoney(typeof v === 'number' ? v : s)) throw new Error('文件中存在无效单价或成本价（最多保留两位小数），已取消整批导入');
+      return Number(s);
     }
     function parseArchived(value) {
       const text = String(value == null ? '' : value).trim().toLowerCase();

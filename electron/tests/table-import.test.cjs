@@ -20,7 +20,7 @@ function workbook(tables, bookType = 'xlsx', mutate) {
   if (mutate) mutate(book);
   return XLSX.write(book, { type: 'buffer', bookType, compression: true, bookSST: true });
 }
-const products = [['产品名称', '规格', '单位', '条码', '编号', '零售价', '成本价', '状态', '备注'], ['测试水', '500ml', '瓶', '0012345', '0001', 0.125, 0, '已下架', '第一行\r\n第二行']];
+const products = [['产品名称', '规格', '单位', '条码', '编号', '零售价', '成本价', '状态', '备注'], ['测试水', '500ml', '瓶', '0012345', '0001', 1.25, 0, '已下架', '第一行\r\n第二行']];
 const customers = [['客户名称', '电话', '联系人', '地址', '备注'], ['客户甲', '0012345', '张老板', '中国上海', '资料备注']];
 
 for (const type of ['xlsx', 'xls']) test(type + ' autodetection imports native strings, raw numeric prices, zero costs and archived state', () => {
@@ -28,8 +28,10 @@ for (const type of ['xlsx', 'xls']) test(type + ' autodetection imports native s
   assert.equal(data.format, 'Excel'); assert.equal(data.sheets[0].name, '商品');
   const target = store(), result = target.api.importTables('products', data.sheets);
   assert.equal(result.added, 1); const product = target.api.listProducts('', { includeArchived: true })[0];
-  assert.equal(product.barcode, '0012345'); assert.equal(product.code, '0001'); assert.equal(product.price, 0.125); assert.equal(product.cost, 0); assert.equal(product.archived, true);
+  assert.equal(product.barcode, '0012345'); assert.equal(product.code, '0001'); assert.equal(product.price, 1.25); assert.equal(product.cost, 0); assert.equal(product.archived, true);
   assert.equal(product.remark.replace(/\r\n/g, '\n'), '第一行\n第二行');
+  const subCent = reader.read(workbook([['商品', [['产品名称', '零售价'], ['厘位商品', 0.125]]]], type), 'products');
+  assert.throws(() => store().api.importTables('products', subCent.sheets), /两位小数/);
 });
 
 test('XLS and XLSX customer imports preserve formatted numeric phone leading zeros', () => {

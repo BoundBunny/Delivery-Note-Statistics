@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' sdimg: data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' sdimg: data: blob:; worker-src 'self' blob:; connect-src 'self' sdimg: data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#F7F7FA">
 <title>送货宝</title>
@@ -32,7 +33,6 @@
 <script src="js/scan-session.js"></script>
 <script src="js/scan-orders.js"></script>
 <script src="js/update.js"></script>
-<script>window.Android = window.Android || {}; window.Android.desktopAssetsUrl = window.Android.desktopAssetsUrl || new URL('../renderer/', location.href).href;</script>
 <script src="../renderer/generated/shell.js"></script>
 <script src="../renderer/desktop.js"></script>
 <script src="js/app.js"></script>

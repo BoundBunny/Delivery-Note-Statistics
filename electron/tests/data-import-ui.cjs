@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
     window.workerStats={created:0,terminated:0};const NativeWorker=window.Worker;window.Worker=function(...args){workerStats.created++;const worker=new NativeWorker(...args),terminate=worker.terminate.bind(worker);worker.terminate=()=>{workerStats.terminated++;terminate()};return worker};location.hash='#/settings';void 0`);
   await wait('!!document.querySelector("[data-act=imp-products]")');
   await js('document.querySelector("[data-data-panel=tables]").open=true;void 0');
-  const xlsx = excel('products.xlsx', [['说明', [['导入资料']]], ['商品', [['商品资料'], [], header, ['Excel水', '500ml', '瓶', '00123456789', '0001', 0.125, 0, '已下架', '多行\r\n备注']]]], 'xlsx', book => { book.Sheets['商品'].F4.z = '0.00'; });
+  const xlsx = excel('products.xlsx', [['说明', [['导入资料']]], ['商品', [['商品资料'], [], header, ['Excel水', '500ml', '瓶', '00123456789', '0001', 1.25, 0, '已下架', '多行\r\n备注']]]], 'xlsx', book => { book.Sheets['商品'].F4.z = '0.00'; });
   const xls = excel('customers.xls', [['客户', [['客户名称', '电话', '联系人', '地址'], ['旧Excel客户', 12345, '张老板', '上海']]]], 'xls', book => { book.Sheets['客户'].B2.z = '00000000'; });
   let expectedProduct, expectedCustomer;
   await check('import rows accept Excel and CSV without any format selector', async () => {
@@ -50,7 +50,7 @@ app.whenReady().then(async () => {
     await importFile('products', xlsx);
     assert.ok(await js('messages.some(message=>message.includes("已识别 Excel")&&message.includes("新增 1"))'), await js('messages.join("|")'));
     expectedProduct = await js('Store.listProducts("Excel水",{includeArchived:true})[0]');
-    assert.equal(expectedProduct.barcode, '00123456789'); assert.equal(expectedProduct.code, '0001'); assert.equal(expectedProduct.price, 0.125); assert.equal(expectedProduct.cost, 0); assert.equal(expectedProduct.archived, true);
+    assert.equal(expectedProduct.barcode, '00123456789'); assert.equal(expectedProduct.code, '0001'); assert.equal(expectedProduct.price, 1.25); assert.equal(expectedProduct.cost, 0); assert.equal(expectedProduct.archived, true);
     assert.ok(lastOptions.filters[0].extensions.includes('xlsx') && lastOptions.filters[0].extensions.includes('xls') && lastOptions.filters[0].extensions.includes('csv'));
     assert.equal(await js('typeof window.XLSX'), 'undefined');
   });
@@ -110,7 +110,7 @@ app.whenReady().then(async () => {
       await importFile('products', path.join(exports, '商品.' + format));
       await importFile('customers', path.join(exports, '客户.' + format));
       const product = await js('Store.listProducts("Excel水",{includeArchived:true})[0]'), customer = await js('Store.listCustomers("旧Excel客户")[0]');
-      assert.equal(product.price, 0.125); assert.equal(product.cost, 0); assert.equal(product.archived, true); assert.equal(product.barcode, expectedProduct.barcode); assert.equal(customer.phone, expectedCustomer.phone);
+      assert.equal(product.price, 1.25); assert.equal(product.cost, 0); assert.equal(product.archived, true); assert.equal(product.barcode, expectedProduct.barcode); assert.equal(customer.phone, expectedCustomer.phone);
       assert.equal(await js('Store.listCustomers("=1+1")[0].phone'), '+86123');
     }
   });
@@ -128,7 +128,7 @@ app.whenReady().then(async () => {
   });
   await check('successful records persist after reload and corrupt storage blocks imports', async () => {
     await js('Store.importJSON(Store.exportJSON());void 0'); win.reload(); await pause(250); await wait('!!window.DNSDesktop?.ready');
-    assert.equal(await js('Store.listProducts("Excel水",{includeArchived:true})[0].price'), 0.125);
+    assert.equal(await js('Store.listProducts("Excel水",{includeArchived:true})[0].price'), 1.25);
     assert.equal(await js('Store.listCustomers("旧Excel客户")[0].phone'), '00012345');
     await js('window.__DNSStorage.setItem("sd_v1_orders","[{broken");void 0'); win.reload(); await pause(250); await wait('!!window.DNSDesktop?.ready'); await nav('#/settings');
     const before = pickCalls; await js('document.querySelector("[data-act=imp-products]").click();document.querySelector("[data-act=imp-customers]").click();void 0');

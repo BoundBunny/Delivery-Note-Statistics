@@ -3,6 +3,141 @@
  * ============================================================ */
 'use strict';
 
+/* 隔离上下文桥接装配（兼容 contextIsolation: true 与网页/单元测试回退） */
+(function initIsolatedBridge() {
+  if (typeof window === 'undefined') return;
+  const raw = window.__DNSBridge;
+  if (raw && !window.__DNSStorage) {
+    window.__dnsWindowActive = true;
+    window.__DNS_DEV = !!raw.isDev;
+    raw.onWindowActivity(active => {
+      window.__dnsWindowActive = !!active;
+      window.dispatchEvent(new Event('dns-window-activity'));
+    });
+    raw.onClosePrompt(() => {
+      window.dispatchEvent(new Event('dns-close-prompt'));
+    });
+    window.__dnsRespondClosePrompt = result => raw.respondClosePrompt(result || {});
+    window.__DNSStorageInfo = raw.storageInfo() || {};
+    window.__DNSStorage = {
+      getItem(key) { return raw.storageGet(key); },
+      setItem(key, value) { return raw.storageSet(key, value); },
+      removeItem(key) { return raw.storageRemove(key); },
+      key(index) { return raw.storageKey(index); },
+      get length() { return raw.storageLength(); },
+      clear() { return raw.storageClear(); },
+    };
+    const notify = (msg, isErr) => {
+      try { if (typeof window.toast === 'function') window.toast(msg, isErr); } catch (_) { /* ignore */ }
+    };
+    window.Android = {
+      isDesktop: true,
+      desktopAssetsUrl: raw.desktopAssetsUrl || '',
+      saveFile(fileName, mime, base64) {
+        return raw.saveFile(fileName, mime, base64)
+          .then(res => {
+            if (res && res.ok) notify('已保存到 ' + res.path);
+            else if (res && res.error) notify('保存失败：' + res.error, true);
+            return res;
+          })
+          .catch(err => { notify('保存失败：' + (err && err.message || err), true); return { ok: false, error: String(err && err.message || err) }; });
+      },
+      exportBackup(json, fileName) {
+        return raw.exportBackup(json, fileName)
+          .then(res => { if (res?.ok) notify('已保存到 ' + res.path); return res; })
+          .catch(error => ({ ok: false, error: String(error.message || error) }));
+      },
+      pickBackup() { return raw.pickBackup(); },
+      finishBackupImport(token, keep) { return raw.finishBackupImport(token, keep); },
+      pickDataFile() { return raw.pickDataFile(); },
+      pickFile(callbackId, accept) {
+        raw.pickFile(accept)
+          .then(res => {
+            const cbs = window.__fileCallbacks || {};
+            const cb = cbs[callbackId];
+            try {
+              if (res && res.ok) { if (cb) cb(null, res.text); }
+              else if (res && res.canceled) { if (cb) cb('canceled', null); }
+              else { if (cb) cb((res && res.error) || 'read_error', null); }
+            } finally { if (cb) delete cbs[callbackId]; }
+          })
+          .catch(err => {
+            const cbs = window.__fileCallbacks || {};
+            const cb = cbs[callbackId];
+            if (cb) { cb(String(err && err.message || err), null); delete cbs[callbackId]; }
+          });
+      },
+      printPdf(jobName) {
+        return raw.printPdf(jobName).then(res => {
+          if (res && !res.ok && res.error && !/cancel/i.test(res.error)) notify('打印失败：' + res.error, true);
+          return res;
+        }).catch(err => { notify('打印失败：' + (err && err.message || err), true); return { ok: false, error: String(err && err.message || err) }; });
+      },
+      shareFile(fileName, mime, base64) {
+        return raw.shareFile(fileName, mime, base64)
+          .then(res => {
+            if (res && res.ok) notify('已保存到 ' + res.path);
+            else if (res && res.error) notify('分享失败：' + res.error, true);
+            return res;
+          })
+          .catch(err => { notify('分享失败：' + (err && err.message || err), true); return { ok: false, error: String(err && err.message || err) }; });
+      },
+      tapFeedback() {},
+      getDefaultImageDir() { return raw.getDefaultImageDir(); },
+      chooseImageDir() { return raw.chooseImageDir(); },
+      openImageDir(dir) {
+        return raw.openImageDir(dir)
+          .then(res => {
+            if (res && res.ok === false && res.error) notify('打开文件夹失败：' + res.error, true);
+            return res;
+          })
+          .catch(err => { notify('打开文件夹失败：' + (err && err.message || err), true); return { ok: false }; });
+      },
+      pickProductImage(destDir) { return raw.pickProductImage(destDir); },
+      imageUrl(absPath) { return raw.imageUrl(absPath); },
+      exitApp() { window.close(); },
+      getStorageInfo() { return raw.getStorageInfo(); },
+      openDataDir(which) { return raw.openDataDir(which); },
+      backupNow() { return raw.backupNow(); },
+      getClosePrefs() { return raw.getClosePrefs(); },
+      setClosePrefs(prefs) { return raw.setClosePrefs(prefs); },
+      getCloseAction() { return raw.getCloseAction(); },
+      setCloseAction(action) { return raw.setCloseAction(action); },
+      getAppVersion() { return raw.getAppVersion(); },
+      checkForUpdates() { return raw.checkForUpdates(); },
+      downloadUpdate() { return raw.downloadUpdate(); },
+      installUpdate() { return raw.installUpdate(); },
+      onUpdateEvent(handler) { return raw.onUpdateEvent(handler); },
+    };
+  }
+  window.Android = window.Android || {};
+  if (!window.Android.desktopAssetsUrl && typeof location !== 'undefined' && location.href) {
+    try { window.Android.desktopAssetsUrl = new URL('../renderer/', location.href).href; } catch (_) { /* ignore */ }
+  }
+})();
+
+/* 统一图片加载失败降级（无内联 onerror，符合严格 CSP script-src 'self'） */
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('error', event => {
+    const img = event && event.target;
+    if (!img || img.tagName !== 'IMG' || !img.dataset) return;
+    const mode = img.dataset.imgFallback;
+    if (!mode) return;
+    if (mode === 'remove') {
+      img.remove();
+      return;
+    }
+    img.style.display = 'none';
+    if (mode === 'next-flex') {
+      const next = img.nextElementSibling;
+      if (next) next.style.display = 'flex';
+    } else if (mode === 'mono-block' || mode === 'mono-flex') {
+      const mono = img.parentElement && img.parentElement.querySelector('.pm-mono, .id-pick-mono');
+      if (mono) mono.style.display = mode === 'mono-flex' ? 'flex' : 'block';
+    }
+  }, true);
+}
+
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
@@ -412,12 +547,28 @@ function transferBlob(method, filename, blob) {
   return Promise.resolve({ok:true});
 }
 function downloadBlob(filename, blob) { return transferBlob('saveFile', filename, blob); }
+/* 单价/成本价严格精确到「分」（非负，最多 2 位小数） */
+function isValidMoney(value) {
+  if (value === '' || value == null || typeof value === 'boolean') return false;
+  let num;
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if (!/^(?:\d+(?:\.\d{1,2}0*)?|\.\d{1,2}0*)$/.test(s)) return false;
+    num = Number(s);
+  } else if (typeof value === 'number') {
+    num = value;
+  } else {
+    return false;
+  }
+  if (!Number.isFinite(num) || num < 0) return false;
+  const cents = Math.round(num * 100);
+  return Number.isSafeInteger(cents) && Number((cents / 100).toFixed(2)) === num;
+}
 function readOptionalMoney(input, label) {
   const text = input.value.trim();
   if (!text && !input.validity.badInput) return undefined;
-  const value = Number(text);
-  if (input.validity.badInput || !Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value * 100))) throw new Error(label + '须为有效的非负金额');
-  return value;
+  if (input.validity.badInput || !isValidMoney(text)) throw new Error(label + '须为有效的非负金额，且最多保留两位小数（精确到分）');
+  return Number(text);
 }
 function validDateRange(from, to) {
   for(const value of [from,to])if(value&&(!/^\d{4}-\d{2}-\d{2}$/.test(value)||dateStr(dateOf(value))!==value)){toast('请填写有效日期',true);return false;}

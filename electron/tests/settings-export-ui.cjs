@@ -46,7 +46,7 @@ app.whenReady().then(async () => {
   };
   await wait('!!window.DNSDesktop?.ready'); win.setContentSize(1440, 1000); win.webContents.setBackgroundThrottling(false);
   await js(`Store.clearAll();DNSDesktop.setSceneEnabled(false);window.messages=[];window.exportToast=toast;window.toast=(message,...args)=>{messages.push(message);exportToast(message,...args);};
-    window.exportFixture={customer:Store.upsertCustomer({name:'导出测试客户',phone:'00123',contact:'张老板',address:'测试地址',remark:'客户备注'}),product:Store.upsertProduct({name:'导出测试商品',code:'001',barcode:'0012345',spec:'500g',unit:'袋',price:0.125,cost:0,remark:${JSON.stringify('商品备注\r\n含逗号,和"引号"')}})};
+    window.exportFixture={customer:Store.upsertCustomer({name:'导出测试客户',phone:'00123',contact:'张老板',address:'测试地址',remark:'客户备注'}),product:Store.upsertProduct({name:'导出测试商品',code:'001',barcode:'0012345',spec:'500g',unit:'袋',price:1.25,cost:0,remark:${JSON.stringify('商品备注\r\n含逗号,和"引号"')}})};
     exportFixture.archived=Store.upsertProduct({name:'下架测试商品',price:2});
     Store.addOrder({no:Store.nextOrderNo(todayStr()),date:todayStr(),customer:exportFixture.customer,items:[{pid:exportFixture.archived.id,name:exportFixture.archived.name,qty:1,price:2,amount:2}],total:2});Store.deleteProduct(exportFixture.archived.id);
     Store.upsertCustomer({name:'=1+1',phone:'+86123'});location.hash='#/settings';void 0`);
@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
     await click('products', productsFile); assert.ok(await js('messages.includes("已导出 Excel")'));
     await click('customers', customersFile); assert.ok(await js('messages.includes("已导出 Excel")'));
     const product = sheet(productsFile), customer = sheet(customersFile);
-    for (const value of ['导出测试商品', '0012345', '已下架', '<v>0.125</v>', '<v>0</v>']) assert.ok(product.includes(value));
+    for (const value of ['导出测试商品', '0012345', '已下架', '<v>1.25</v>', '<v>0</v>']) assert.ok(product.includes(value));
     for (const value of ['导出测试客户', '00123', '张老板', '测试地址']) assert.ok(customer.includes(value));
   });
   await check('CSV uses the same columns, includes archived state, preserves zero prices and quotes multiline remarks', async () => {
@@ -77,7 +77,7 @@ app.whenReady().then(async () => {
     const buffer = fs.readFileSync(productsCSV); assert.equal(buffer[0], 0xef); assert.equal(buffer[1], 0xbb); assert.equal(buffer[2], 0xbf);
     const rows = parseCSV(buffer.toString('utf8').replace(/^\ufeff/, ''));
     assert.deepEqual(rows[0], ['编号', '条码', '产品名称', '规格', '单位', '零售价', '成本价', '状态', '备注']);
-    const item = rows.find(row => row[2] === '导出测试商品'); assert.equal(item[0], '001'); assert.equal(item[1], '0012345'); assert.equal(item[5], '0.125'); assert.equal(item[6], '0'); assert.equal(item[8], '商品备注\r\n含逗号,和"引号"');
+    const item = rows.find(row => row[2] === '导出测试商品'); assert.equal(item[0], '001'); assert.equal(item[1], '0012345'); assert.equal(item[5], '1.25'); assert.equal(item[6], '0'); assert.equal(item[8], '商品备注\r\n含逗号,和"引号"');
     assert.equal(rows.find(row => row[2] === '下架测试商品')[7], '已下架'); assert.ok(rows.every(row => row.length === 9));
     await choose('customers', 'csv'); await click('customers', customersCSV);
     const customers = parseCSV(fs.readFileSync(customersCSV, 'utf8').replace(/^\ufeff/, ''));

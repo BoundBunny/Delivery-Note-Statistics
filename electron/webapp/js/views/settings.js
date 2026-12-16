@@ -142,7 +142,7 @@ Views.settings = {
             <div class="settings-row settings-about-row">
               <img class="brand-icon brand-icon-about settings-brand-icon" src="assets/brand/dns-icon.svg" width="32" height="32" alt="送货宝标志">
               <span class="settings-row-main"><span class="settings-row-title">送货宝</span><span class="settings-row-note">完全本地离线运行 · 支持在线检查更新</span></span>
-              <span class="settings-row-value" data-role="app-version">v2.0.1</span>
+              <span class="settings-row-value" data-role="app-version">v${esc(window.__appVersion || '2.0.10')}</span>
             </div>
             <div class="settings-about-actions">
               <button type="button" class="btn btn-primary btn-sm" data-act="check-updates">检查更新</button>

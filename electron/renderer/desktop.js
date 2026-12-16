@@ -96,7 +96,7 @@ window.DNSDesktop = (() => {
     if(!order){actions.replaceChildren();actions.hidden=true;host.innerHTML=`<div class="fixed-empty first-order"><span class="section-icon">${icon('file')}</span><h3>从第一张送货单开始</h3><p>选择客户、填写货品并保存，<br>今日汇总和月度统计会自动更新。</p><button class="primary-button" data-route="#/order/new">${icon('plus')}新建送货单</button><button class="fixed-text-button" data-route="#/settings">从备份恢复已有数据</button></div>`;return;}
     host.innerHTML=`<div class="fixed-order-meta"><span title="${e(order.no)}">${e(order.no)}</span><span>${e(order.date)}</span></div>
       <button class="fixed-customer" ${order.customer?.id?'data-customer-id="'+e(order.customer.id)+'"':'data-route="#/customers"'}>${icon('people')}<span>${e(order.customer?.name||'散客')}</span>${icon('chevron')}</button>
-      <div class="fixed-selection-items">${(order.items||[]).map(item=>{const img=itemImage(item);return `<div class="fixed-selection-item"><span class="fixed-selection-thumb">${img?`<img src="${e(productImageUrl(img))}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none';var m=this.nextElementSibling;if(m)m.style.display='flex';">`:''}<i class="fixed-selection-mono"${img?' style="display:none"':''}>${e(monoChar(item.name))}</i></span><span class="fixed-selection-text"><b>${e(item.name)}</b><small>${e([item.spec,fmtNum(item.qty)+' '+(item.unit||'件'),'× ¥'+fmtPrice(item.price)].filter(Boolean).join(' · '))}</small></span><strong>${amount(item.amount)}</strong></div>`;}).join('')}</div>
+      <div class="fixed-selection-items">${(order.items||[]).map(item=>{const img=itemImage(item);return `<div class="fixed-selection-item"><span class="fixed-selection-thumb">${img?`<img src="${e(productImageUrl(img))}" alt="" loading="lazy" decoding="async" data-img-fallback="next-flex">`:''}<i class="fixed-selection-mono"${img?' style="display:none"':''}>${e(monoChar(item.name))}</i></span><span class="fixed-selection-text"><b>${e(item.name)}</b><small>${e([item.spec,fmtNum(item.qty)+' '+(item.unit||'件'),'× ¥'+fmtPrice(item.price)].filter(Boolean).join(' · '))}</small></span><strong>${amount(item.amount)}</strong></div>`;}).join('')}</div>
       <div class="order-total"><span>合计金额</span><strong title="¥ ${amount(order.total)}"><small>¥</small>${amount(order.total)}</strong></div>`;
     actions.innerHTML=`<button class="primary-button" data-route="#/print?id=${encodeURIComponent(order.id)}">${icon('print')}打印 / 导出</button><button class="secondary-button" data-route="#/order/edit?id=${encodeURIComponent(order.id)}" aria-label="编辑送货单" title="编辑送货单">${icon('file')}</button><button class="secondary-button" data-action="copy-order" aria-label="复制新增" title="复制新增">${icon('plus')}</button>`;
     actions.hidden=false;
@@ -152,7 +152,7 @@ window.DNSDesktop = (() => {
   function fitMetrics(){
     for(const value of root.querySelectorAll('.metric.money .value')){
       value.style.fontSize='';let size=parseFloat(getComputedStyle(value).fontSize);const width=value.parentElement.clientWidth;
-      while(size>13&&value.scrollWidth>width){size--;value.style.fontSize=size+'px';}
+      while(size>12&&width>0&&value.scrollWidth>width){size--;value.style.fontSize=size+'px';}
       value.style.overflowWrap='anywhere';
     }
   }
@@ -461,6 +461,7 @@ window.DNSDesktop = (() => {
     if(window.__DNSStorageInfo?.repaired?.length)toast('发现数据文件丢失或损坏，已从本机备份回填，请核对最近的单据',true);
     moduleResizeObserver=new ResizeObserver(updateModuleGeometry);moduleResizeObserver.observe(page);
     metricResizeObserver=new ResizeObserver(scheduleMetrics);metricResizeObserver.observe(root.querySelector('#dispatch-panel'));metricResizeObserver.observe(root.querySelector('#statistics-panel'));
+    document.fonts?.ready?.then(()=>{if(started)scheduleMetrics();}).catch(()=>{});
     unsubscribeStore=Store.subscribe(()=>{if(started){if(!currentView?.__draft&&!editableForm())moduleDirty=false;refresh();}});
     refreshTimer=setInterval(()=>{if(!document.hidden&&snapshotDay!==today())refresh();},60000);
     window.ScanOrders?.start();

@@ -33,5 +33,12 @@ app.whenReady().then(async()=>{
   assert.equal((await js('Android.printPdf("测试送货单")')).ok,true);assert.equal(printed,true);
   win.webContents.print=(_options,callback)=>callback(false,'test printer unavailable');assert.equal((await js('Android.printPdf("测试送货单")')).ok,false);assert.match(await js('document.getElementById("toast").textContent'),/打印失败/);
   console.log('PASS system print dispatch and printer error reporting use the real IPC bridge');
+  assert.equal(await js('typeof window.require'), 'undefined');
+  const outsidePng=path.join(os.tmpdir(),'dns-unapproved-'+Date.now()+'.png');fs.writeFileSync(outsidePng,png);
+  assert.equal(await js('fetch(Android.imageUrl('+JSON.stringify(outsidePng)+')).then(r=>r.status)'),403);
+  fs.rmSync(outsidePng,{force:true});
+  assert.equal((await js('Android.openImageDir('+JSON.stringify(openPath)+')')).ok,false);
+  assert.equal((await js('Android.openImageDir("\\\\\\\\127.0.0.1\\\\share")')).ok,false);
+  console.log('PASS context isolation, sdimg directory whitelist and openImageDir path checks block unauthorized access');
   clearTimeout(timeout);app.exit(0);
 }).catch(error=>{console.error(error);app.exit(1);});

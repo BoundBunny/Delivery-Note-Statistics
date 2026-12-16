@@ -68,3 +68,15 @@
 .scan-review-items{margin:12px 0;padding:0 4px 0 0;max-height:170px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-ms-overflow-style:none}
 .scan-review-items::-webkit-scrollbar{width:0!important;height:0!important;display:none}
 .scan-review-wrap:hover .scan-scrollbar,.scan-review-wrap:focus-within .scan-scrollbar{opacity:1}
+
+/* 扫码页前置选客条 & 就地新建客户表单 */
+.scan-cust-bar{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:calc(100% - 108px)}
+.scan-cust-bar .scan-customer-button{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:7px 12px;border:1px solid #d5dfe8;border-radius:9px;background:#fff;color:#24364b;font-size:13px;font-weight:500;min-height:36px;transition:border-color .15s,box-shadow .15s}
+.scan-cust-bar .scan-customer-button:hover,.scan-cust-bar .scan-customer-button:focus-visible{border-color:var(--amber,#d99a2b);box-shadow:var(--ring);outline:none}
+.scan-cust-bar .scan-customer-button svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:#667a8e}
+.scan-cust-bar .scan-customer-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-cust-clear{flex:none;width:28px;height:28px;border:1px solid #e0e5ea;border-radius:7px;background:#fff;color:#7a8997;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.scan-cust-clear:hover{color:#b4232f;border-color:#f3ccd2;background:#fdeff1}
+.scan-new-cust-wrap{margin-top:12px}
+.scan-new-cust-form{margin-top:10px;padding:12px 14px;border:1px solid #e0e5ea;border-radius:10px;background:#f8fafc}
+.scan-new-cust-form .scan-actions{margin-top:10px}

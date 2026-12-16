@@ -12,10 +12,18 @@ window.__orderDraft = null;
 // exact name/specification/unit has no catalog ambiguity; no products are saved here.
 function planOrderItemAddition(items, payload, lookupProducts = () => []) {
   const text = value => String(value == null ? '' : value).trim();
+  const validPrice = value => {
+    if (typeof isValidMoney === 'function') return isValidMoney(value);
+    if (value === '' || value == null || typeof value === 'boolean') return false;
+    const s = typeof value === 'string' ? value.trim() : String(value);
+    if (!/^(?:\d+(?:\.\d{1,2}0*)?|\.\d{1,2}0*)$/.test(s)) return false;
+    const n = Number(s), c = Math.round(n * 100);
+    return Number.isFinite(n) && n >= 0 && Number.isSafeInteger(c) && Number((c / 100).toFixed(2)) === n;
+  };
   const price = Number(payload.price), quantity = Number(payload.qty);
   if (!text(payload.name) || !text(payload.qty) || !Number.isFinite(quantity) || quantity <= 0
-      || !Number.isFinite(price) || price < 0 || !Number.isSafeInteger(amountCents(quantity, price))) {
-    throw new Error('请填写有效的货品、数量和单价');
+      || !validPrice(payload.price) || !Number.isSafeInteger(amountCents(quantity, price))) {
+    throw new Error('请填写有效的货品、数量和单价（单价最多保留两位小数）');
   }
   const incoming = { ...payload, amount: lineAmount(quantity, price) };
   let manual;
@@ -68,7 +76,9 @@ Views.order = {
       operator: s.operator || '',
       customer: null,
       items: [],
+      note: '',
     };
+    if (draft.note == null) draft.note = '';
     window.__orderDraft = null;
     // 复制新增时重生成单号
     if (draft._copy) {
@@ -80,7 +90,7 @@ Views.order = {
     }
 
     const el = document.createElement('div');
-    el.className = 'view active';
+    el.className = 'view active order-editor-view';
     el.innerHTML = `
       <div class="topbar">
         <button class="icbtn" data-act="back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
@@ -110,8 +120,16 @@ Views.order = {
           </div>
         </div>
 
-        <div class="section-title">货品明细</div>
+        <div class="section-title section-title-row">
+          <span>货品明细</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="batch-pick">+ 批量选品</button>
+        </div>
         <div class="order-items-grid" data-role="items"></div>
+
+        <div class="section-title">整单备注 <span class="st-hint">选填，详情与打印时展示</span></div>
+        <div class="om-card om-note">
+          <textarea data-f="note" rows="2" placeholder="如：放门口冰柜、次月5号结款（选填）">${esc(draft.note || '')}</textarea>
+        </div>
 
         <div class="order-sum">
           <span>共 <b data-role="qtySum">0</b> 件</span>
@@ -164,12 +182,14 @@ Views.order = {
       const display = [it.name, it.spec].filter(Boolean).join(' ');
       const q = parseFloat(it.qty) || 0, p = parseFloat(it.price) || 0;
       it.amount = lineAmount(q, p);
-      const meta = (q ? fmtNum(q) + (it.unit ? ' ' + it.unit : '') : '数量 0') + ' × ¥' + fmtPrice(p);
+      const unitSuffix = it.unit ? ' ' + it.unit : '';
+      const meta = (q ? fmtNum(q) + unitSuffix : '数量 0') + ' × ¥' + fmtPrice(p);
       const img = itemImage(it);
+      const decDisabled = q <= 1 ? ' disabled' : '';
       return `
         <div class="pm-card oi-card" data-idx="${i}" role="button" tabindex="0" aria-label="编辑货品 ${esc(it.name || '')}">
           <div class="pm-thumb" style="background:${itemGrad(it.name)}">
-            ${img ? `<img class="pm-thumb-img" src="${esc(productImageUrl(img))}" alt="${esc(display || '货品')}" loading="lazy" onerror="this.style.display='none';var m=this.parentElement.querySelector('.pm-mono');if(m)m.style.display='block';">` : ''}
+            ${img ? `<img class="pm-thumb-img" src="${esc(productImageUrl(img))}" alt="${esc(display || '货品')}" loading="lazy" data-img-fallback="mono-block">` : ''}
             <span class="pm-mono" aria-hidden="true"${img ? ' style="display:none"' : ''}>${esc(itemMono(it.name))}</span>
           </div>
           <div class="pm-body">
@@ -179,6 +199,11 @@ Views.order = {
               <div class="pm-meta">${esc(meta)}</div>
             </div>
             <button type="button" class="pm-del" data-act="del-item" data-idx="${i}" aria-label="删除该货品" title="删除"><svg viewBox="0 0 24 24" aria-hidden="true">${TRASH}</svg></button>
+          </div>
+          <div class="oi-stepper" data-stepper="${i}">
+            <button type="button" class="oi-step-btn" data-act="qty-dec" data-idx="${i}" aria-label="减少数量" title="减少 1"${decDisabled}>−</button>
+            <input class="oi-qty-input" type="number" min="0" step="any" inputmode="decimal" data-act="qty-input" data-idx="${i}" value="${esc(it.qty)}" aria-label="数量">
+            <button type="button" class="oi-step-btn" data-act="qty-inc" data-idx="${i}" aria-label="增加数量" title="增加 1">+</button>
           </div>
         </div>`;
     }
@@ -192,16 +217,26 @@ Views.order = {
       itemsBox.innerHTML = list.map(cardHtml).join('') + addItemCard;
       recalc();
     }
+    function syncCardDisplay(idx) {
+      const it = draft.items[idx];
+      const card = itemsBox.querySelector('.oi-card[data-idx="' + idx + '"]');
+      if (!it || !card) return;
+      const q = parseFloat(it.qty) || 0, p = parseFloat(it.price) || 0;
+      it.amount = lineAmount(q, p);
+      card.querySelector('.pm-price').textContent = '¥' + fmtMoney(it.amount);
+      card.querySelector('.pm-meta').textContent = (q ? fmtNum(q) + (it.unit ? ' ' + it.unit : '') : '数量 0') + ' × ¥' + fmtPrice(p);
+      const qtyInput = card.querySelector('.oi-qty-input');
+      if (qtyInput && document.activeElement !== qtyInput) qtyInput.value = String(it.qty);
+      const decBtn = card.querySelector('[data-act="qty-dec"]');
+      if (decBtn) decBtn.disabled = q <= 1;
+    }
     function refreshAddedItem(addition, previous) {
       if (addition.indices.length > 1) { renderItems(); return; }
       if (addition.indices.length === 1) {
         const card = itemsBox.querySelector('.oi-card[data-idx="' + addition.index + '"]');
         if (!card) { renderItems(); return; }
         if (previous.pid !== addition.item.pid) card.outerHTML = cardHtml(addition.item, addition.index);
-        else {
-          card.querySelector('.pm-price').textContent = '¥' + fmtMoney(addition.item.amount);
-          card.querySelector('.pm-meta').textContent = fmtNum(addition.item.qty) + (addition.item.unit ? ' ' + addition.item.unit : '') + ' × ¥' + fmtPrice(addition.item.price);
-        }
+        else syncCardDisplay(addition.index);
       } else {
         const button = itemsBox.querySelector('[data-act="add-item"]');
         if (!button) { renderItems(); return; }
@@ -234,7 +269,10 @@ Views.order = {
       mask.className = 'mask show center';
       mask.innerHTML = `
         <div class="item-dialog item-dialog-pick" role="dialog" aria-modal="true" aria-label="${isEdit ? '编辑货品' : '添加货品'}">
-          <div class="id-hd">${isEdit ? '编辑货品' : '添加货品'}</div>
+          <div class="id-hd id-hd-row">
+            <span>${isEdit ? '编辑货品' : '添加货品'}</span>
+            ${isEdit ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-act="switch-batch">批量选品</button>'}
+          </div>
           <div class="id-top">
             <div class="field"><label class="lab">产品名称 *</label><input data-role="name" placeholder="输入可模糊筛选下方商品" value="${esc(src.name)}" autocomplete="off"></div>
             <div class="field-row">
@@ -242,9 +280,10 @@ Views.order = {
               <div class="field"><label class="lab">单位</label><input data-role="unit" value="${esc(src.unit)}"></div>
             </div>
             <div class="field-row">
-              <div class="field"><label class="lab">数量 *</label><input data-role="qty" type="number" inputmode="decimal" value="${esc(src.qty)}"></div>
-              <div class="field"><label class="lab">单价</label><input data-role="price" type="number" inputmode="decimal" value="${esc(src.price)}"></div>
+              <div class="field"><label class="lab">数量 *</label><input data-role="qty" type="number" min="0" step="any" inputmode="decimal" value="${esc(src.qty)}"></div>
+              <div class="field"><label class="lab">单价 *</label><input data-role="price" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(src.price)}"></div>
             </div>
+            <div class="field"><label class="lab">单行备注</label><input data-role="remark" value="${esc(src.remark || '')}" placeholder="选填，如：赠品、破损补发"></div>
             <div class="id-amount">金额：<b data-role="amt">¥0.00</b></div>
           </div>
           <div class="id-pick">
@@ -279,7 +318,7 @@ Views.order = {
           pickGrid.innerHTML = '<div class="id-pick-empty">没有找到匹配的商品，可手动填写上方信息</div>';
         } else {
           pickGrid.innerHTML = shown.map(p => {
-            const img = p.image ? `<img class="id-pick-img" src="${esc(productImageUrl(p.image))}" alt="" loading="lazy" onerror="this.style.display='none';var m=this.parentElement.querySelector('.id-pick-mono');if(m)m.style.display='flex';">` : '';
+            const img = p.image ? `<img class="id-pick-img" src="${esc(productImageUrl(p.image))}" alt="" loading="lazy" data-img-fallback="mono-flex">` : '';
             const on = (pickedPid && p.id === pickedPid) ? ' on' : '';
             return `
               <button type="button" class="id-pick-item${on}" data-pick-pid="${esc(p.id)}">
@@ -330,6 +369,7 @@ Views.order = {
         }
         const a = e.target.closest('[data-act]');
         if (!a) return;
+        if (a.dataset.act === 'switch-batch') { mask.remove(); openBatchPicker(); return; }
         if (a.dataset.act === 'cancel') { mask.remove(); return; }
         if (a.dataset.act === 'ok') {
           if (confirmed || !mask.isConnected) return;
@@ -337,15 +377,15 @@ Views.order = {
           if (!name) { toast('请填写产品名称', true); return; }
           const qty = val('qty').trim(), price = val('price').trim();
           if (!qty || !Number.isFinite(Number(qty)) || Number(qty) <= 0
-              || !Number.isFinite(Number(price)) || Number(price) < 0
+              || !isValidMoney(price)
               || !Number.isSafeInteger(amountCents(qty, price))) {
-            toast('请填写大于 0 的有效数量和非负单价，金额不能超出可计算范围', true);
+            toast('请填写大于 0 的有效数量和非负单价（最多两位小数），金额不能超出可计算范围', true);
             return;
           }
           const payload = {
             pid: pickedPid, name,
             spec: val('spec').trim(), unit: val('unit').trim(),
-            qty, price, remark: src.remark || '',
+            qty, price, remark: val('remark').trim(),
             amount: lineAmount(qty, price),
           };
           let addition, previous;
@@ -375,6 +415,208 @@ Views.order = {
       const fieldSnapshot=()=>JSON.stringify(Array.from(mask.querySelectorAll('input')).map(input=>input.value));
       const baseline=fieldSnapshot();mask.__isDirty=()=>fieldSnapshot()!==baseline;
       setTimeout(() => { const n = mask.querySelector('[data-role="name"]'); if (n) n.focus(); }, 30);
+    }
+
+    function openBatchPicker() {
+      const selected = new Map(); // pid -> qty (number)
+      let kw = '';
+      const mask = document.createElement('div');
+      trackDialog(mask);
+      mask.className = 'mask show center';
+      mask.innerHTML = `
+        <div class="item-dialog item-dialog-pick batch-pick-dialog" role="dialog" aria-modal="true" aria-label="批量选品">
+          <div class="id-hd id-hd-row">
+            <span>批量选品</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="switch-single">单条手录</button>
+          </div>
+          <div class="batch-search-wrap">
+            <input class="input" data-role="batch-kw" placeholder="搜索商品名称 / 规格 / 条码" autocomplete="off">
+          </div>
+          <div class="batch-pick-list" data-role="batch-list"></div>
+          <div class="id-ft batch-ft">
+            <div class="batch-summary" data-role="batch-summary">已选 0 种</div>
+            <div class="batch-ft-btns">
+              <button type="button" class="btn btn-ghost" data-act="cancel">取消</button>
+              <button type="button" class="btn btn-primary" data-act="confirm-batch" disabled>加入本单</button>
+            </div>
+          </div>
+        </div>`;
+      $('#modal-root').appendChild(mask);
+
+      const listEl = mask.querySelector('[data-role="batch-list"]');
+      const summaryEl = mask.querySelector('[data-role="batch-summary"]');
+      const confirmBtn = mask.querySelector('[data-act="confirm-batch"]');
+      const custId = draft.customer ? draft.customer.id : null;
+
+      const priceInfoFor = p => {
+        const last = custId ? Store.getLastPrice(custId, p.id) : null;
+        if (last != null && last !== '') return { price: Number(last), isLast: true, missing: false };
+        if (p.price != null && p.price !== '') return { price: Number(p.price), isLast: false, missing: false };
+        return { price: 0, isLast: false, missing: true };
+      };
+
+      const updateSummary = () => {
+        const count = selected.size;
+        const totalQty = sumQuantities(Array.from(selected.values()));
+        summaryEl.textContent = count ? `已选 ${count} 种 · 共 ${fmtNum(totalQty)} 件` : '已选 0 种';
+        confirmBtn.disabled = count === 0;
+        confirmBtn.textContent = count ? `加入本单 (${count})` : '加入本单';
+      };
+
+      const renderList = () => {
+        const products = Store.listProducts(kw);
+        if (!products.length) {
+          listEl.innerHTML = '<div class="id-pick-empty">没有找到匹配的商品，可点右上角「单条手录」</div>';
+          return;
+        }
+        listEl.innerHTML = products.map(p => {
+          const checked = selected.has(p.id);
+          const qty = checked ? selected.get(p.id) : 1;
+          const img = p.image ? `<img class="id-pick-img" src="${esc(productImageUrl(p.image))}" alt="" loading="lazy" data-img-fallback="mono-flex">` : '';
+          const info = priceInfoFor(p);
+          const priceLabel = info.missing ? '未定价' : '¥' + fmtPrice(info.price);
+          return `
+            <div class="batch-item${checked ? ' on' : ''}" data-batch-pid="${esc(p.id)}" role="checkbox" aria-checked="${checked}" tabindex="0">
+              <span class="batch-check" aria-hidden="true">${checked ? '✓' : ''}</span>
+              <span class="id-pick-thumb" style="background:${itemGrad(p.name)}">
+                ${img}
+                <span class="id-pick-mono"${img ? ' style="display:none"' : ''}>${esc(itemMono(p.name))}</span>
+              </span>
+              <span class="id-pick-info">
+                <b>${esc(p.name)}</b>
+                <span>${esc([p.spec, p.unit].filter(Boolean).join(' / ') || '无规格')}</span>
+              </span>
+              <span class="batch-price-col">
+                <span class="id-pick-price">${priceLabel}</span>
+                ${info.isLast ? '<span class="batch-last-tag">历史价</span>' : ''}
+              </span>
+              ${checked ? `
+                <div class="batch-stepper" data-batch-stepper="${esc(p.id)}">
+                  <button type="button" class="oi-step-btn" data-batch-dec="${esc(p.id)}" aria-label="减少数量"${qty <= 1 ? ' disabled' : ''}>−</button>
+                  <input class="oi-qty-input" type="number" min="0" step="any" inputmode="decimal" data-batch-qty="${esc(p.id)}" value="${esc(qty)}" aria-label="数量">
+                  <button type="button" class="oi-step-btn" data-batch-inc="${esc(p.id)}" aria-label="增加数量">+</button>
+                </div>` : ''}
+            </div>`;
+        }).join('');
+      };
+
+      mask.addEventListener('input', e => {
+        if (e.target.matches('[data-role="batch-kw"]')) {
+          kw = e.target.value.trim();
+          renderList();
+          return;
+        }
+        const qtyInput = e.target.closest('[data-batch-qty]');
+        if (qtyInput) {
+          const pid = qtyInput.dataset.batchQty;
+          const n = Number(qtyInput.value);
+          if (Number.isFinite(n) && n > 0) {
+            selected.set(pid, n);
+            const dec = qtyInput.parentElement?.querySelector('[data-batch-dec]');
+            if (dec) dec.disabled = n <= 1;
+            updateSummary();
+          }
+        }
+      });
+
+      mask.addEventListener('change', e => {
+        const qtyInput = e.target.closest('[data-batch-qty]');
+        if (!qtyInput) return;
+        const pid = qtyInput.dataset.batchQty;
+        const n = Number(qtyInput.value);
+        if (!Number.isFinite(n) || n <= 0) {
+          qtyInput.value = String(selected.get(pid) || 1);
+          toast('数量须大于 0', true);
+        }
+      });
+
+      mask.addEventListener('click', e => {
+        if (e.target === mask) {
+          if (selected.size > 0) { toast('已勾选商品，请点击「加入本单」或「取消」', true); return; }
+          mask.remove();
+          return;
+        }
+        const act = e.target.closest('[data-act]');
+        if (act) {
+          if (act.dataset.act === 'cancel') { mask.remove(); return; }
+          if (act.dataset.act === 'switch-single') { mask.remove(); openItemDialog(-1); return; }
+          if (act.dataset.act === 'confirm-batch') {
+            if (!selected.size) return;
+            let addedKinds = 0;
+            const addedQtys = [];
+            try {
+              for (const [pid, qty] of selected.entries()) {
+                const p = Store.getProduct(pid);
+                if (!p) continue;
+                const info = priceInfoFor(p);
+                const qtyStr = String(qty);
+                const priceStr = String(info.price);
+                if (!Number.isSafeInteger(amountCents(qtyStr, priceStr))) {
+                  throw new Error(`「${p.name}」金额超出可计算范围`);
+                }
+                const payload = {
+                  pid: p.id,
+                  name: p.name,
+                  spec: p.spec || '',
+                  unit: p.unit || '',
+                  qty: qtyStr,
+                  price: priceStr,
+                  remark: '',
+                  amount: lineAmount(qtyStr, priceStr),
+                };
+                const addition = planOrderItemAddition(draft.items, payload, item => Store.listProducts(item.name, { includeArchived: true }));
+                if (addition.indices.length) {
+                  draft.items[addition.index] = addition.item;
+                  for (let i = addition.indices.length - 1; i > 0; i--) draft.items.splice(addition.indices[i], 1);
+                } else {
+                  draft.items.push(addition.item);
+                }
+                priceConfirmations.set(draft.items[addition.index], ++priceConfirmationSequence);
+                addedKinds++;
+                addedQtys.push(qty);
+              }
+            } catch (error) {
+              toast(error.message || '加入失败', true);
+              return;
+            }
+            mask.remove();
+            renderItems();
+            if (addedKinds) toast(`已加入 ${addedKinds} 种货品（共 ${fmtNum(sumQuantities(addedQtys))} 件）`);
+            return;
+          }
+        }
+        const dec = e.target.closest('[data-batch-dec]');
+        if (dec) {
+          const pid = dec.dataset.batchDec;
+          const cur = Number(selected.get(pid) || 1);
+          const next = sumQuantities([cur, -1]);
+          if (next > 0) { selected.set(pid, next); renderList(); updateSummary(); }
+          return;
+        }
+        const inc = e.target.closest('[data-batch-inc]');
+        if (inc) {
+          const pid = inc.dataset.batchInc;
+          const cur = Number(selected.get(pid) || 1);
+          selected.set(pid, sumQuantities([cur, 1]));
+          renderList();
+          updateSummary();
+          return;
+        }
+        if (e.target.closest('[data-batch-stepper]')) return;
+        const row = e.target.closest('[data-batch-pid]');
+        if (row) {
+          const pid = row.dataset.batchPid;
+          if (selected.has(pid)) selected.delete(pid);
+          else selected.set(pid, 1);
+          renderList();
+          updateSummary();
+        }
+      });
+
+      mask.__isDirty = () => selected.size > 0;
+      renderList();
+      updateSummary();
+      setTimeout(() => mask.querySelector('[data-role="batch-kw"]')?.focus(), 30);
     }
     renderItems();
 
@@ -408,12 +650,48 @@ Views.order = {
       sheet.mask.__isDirty=()=>Array.from(bd.querySelectorAll('[data-role^="n."]')).some(input=>input.value.trim());
       renderList();
       $('[data-role="ckw"]', bd).addEventListener('input', e => { kw = e.target.value; renderList(); });
+      const applySelectedCustomer = async c => {
+        draft.customer = { id: c.id, name: c.name, phone: c.phone || '', address: c.address || '', contact: c.contact || '' };
+        syncCust();
+        sheet.mask.remove();
+        if (!c.id || !(draft.items && draft.items.length)) return;
+        const diffs = [];
+        draft.items.forEach(it => {
+          let pid = it.pid;
+          if (!pid && it.name) {
+            const matches = Store.listProducts(it.name, { includeArchived: true }).filter(p =>
+              String(p.name || '').trim() === String(it.name || '').trim()
+              && String(p.spec || '').trim() === String(it.spec || '').trim()
+              && String(p.unit || '').trim() === String(it.unit || '').trim());
+            if (matches.length === 1) pid = matches[0].id;
+          }
+          if (!pid) return;
+          const last = Store.getLastPrice(c.id, pid);
+          if (last != null && last !== '' && Number(last) !== Number(it.price)) {
+            diffs.push({ item: it, pid, price: last });
+          }
+        });
+        if (!diffs.length) return;
+        const ok = await confirmDialog({
+          title: '应用客户历史专属价？',
+          text: `检测到「${c.name}」有 ${diffs.length} 项商品存在历史专属价，是否按该客户价格更新当前明细？`,
+          okText: '更新价格',
+        });
+        if (!ok) return;
+        diffs.forEach(({ item, pid, price }) => {
+          if (!item.pid) item.pid = pid;
+          item.price = String(price);
+          priceConfirmations.set(item, ++priceConfirmationSequence);
+        });
+        renderItems();
+        toast(`已按「${c.name}」专属价更新 ${diffs.length} 项商品`);
+      };
       bd.addEventListener('click', e => {
         const pick = e.target.closest('[data-pick-cust]');
         if (pick) {
           const c = Store.getCustomer(pick.dataset.pickCust);
-          if (c) { draft.customer = { id: c.id, name: c.name, phone: c.phone || '', address: c.address || '', contact: c.contact || '' }; syncCust(); }
-          sheet.mask.remove();
+          if (c) applySelectedCustomer(c);
+          else sheet.mask.remove();
           return;
         }
         if (e.target.closest('[data-act="new-cust"]')) { $('[data-role="cform"]', bd).classList.remove('hidden'); return; }
@@ -426,9 +704,7 @@ Views.order = {
             address: $('[data-role="n.address"]', bd).value.trim(),
             contact: $('[data-role="n.contact"]', bd).value.trim(),
           }); } catch(error) { toast(error.message || '保存客户失败',true);return; }
-          draft.customer = { id: c.id, name: c.name, phone: c.phone || '', address: c.address || '', contact: c.contact || '' };
-          syncCust();
-          sheet.mask.remove();
+          applySelectedCustomer(c);
         }
       });
     }
@@ -441,12 +717,28 @@ Views.order = {
 
     /* 货品明细通过「圆形 +」弹窗录入（见 openItemDialog），支持手动填写。 */
 
+    function stepCardQty(idx, delta) {
+      const it = draft.items[idx];
+      if (!it) return;
+      const cur = Number(it.qty);
+      if (!Number.isFinite(cur)) return;
+      const next = sumQuantities([cur, delta]);
+      if (next <= 0) return;
+      if (!Number.isSafeInteger(amountCents(next, it.price))) {
+        toast('金额超出可计算范围', true);
+        return;
+      }
+      it.qty = String(next);
+      syncCardDisplay(idx);
+      recalc();
+    }
+
     /* ----- 事件 ----- */
     el.addEventListener('click', e => {
       const act = e.target.closest('[data-act]');
       if (act) {
         const a = act.dataset.act;
-        if (a === 'back') { history.length > 1 ? history.back() : (location.hash = '#/home'); return; }
+        if (a === 'back') { if (typeof window.__appBack === 'function') window.__appBack(); else history.length > 1 ? history.back() : (location.hash = '#/orders'); return; }
         if (a === 'save') { save(); return; }
         if (a === 'clear-cust') {
           draft.customer = null;
@@ -456,13 +748,32 @@ Views.order = {
         }
         if (a === 'pick-cust') { openCustPicker(); return; }
         if (a === 'add-item') { openItemDialog(-1); return; }
+        if (a === 'batch-pick') { openBatchPicker(); return; }
         if (a === 'del-item') { const idx = +act.dataset.idx; draft.items.splice(idx, 1); renderItems(); return; }
+        if (a === 'qty-inc') { stepCardQty(+act.dataset.idx, 1); return; }
+        if (a === 'qty-dec') { stepCardQty(+act.dataset.idx, -1); return; }
+        if (a === 'qty-input') return;
         return;
       }
+      if (e.target.closest('.oi-stepper')) return;
       const card = e.target.closest('.oi-card');
       if (card && card.dataset.idx != null) { openItemDialog(+card.dataset.idx); }
     });
     el.addEventListener('input', e => {
+      const qtyInput = e.target.closest('[data-act="qty-input"]');
+      if (qtyInput) {
+        const idx = +qtyInput.dataset.idx;
+        const it = draft.items[idx];
+        if (!it) return;
+        const raw = qtyInput.value.trim();
+        const num = Number(raw);
+        if (raw && Number.isFinite(num) && num > 0 && Number.isSafeInteger(amountCents(raw, it.price))) {
+          it.qty = raw;
+          syncCardDisplay(idx);
+          recalc();
+        }
+        return;
+      }
       const f = e.target.closest('[data-f]');
       if (!f) return;
       if (f.dataset.f === 'date' && f.value && f.value !== draft.date && !draft.id) {
@@ -476,6 +787,19 @@ Views.order = {
       }
       draft[f.dataset.f] = f.value;
     });
+    el.addEventListener('change', e => {
+      const qtyInput = e.target.closest('[data-act="qty-input"]');
+      if (!qtyInput) return;
+      const idx = +qtyInput.dataset.idx;
+      const it = draft.items[idx];
+      if (!it) return;
+      const raw = qtyInput.value.trim();
+      const num = Number(raw);
+      if (!raw || !Number.isFinite(num) || num <= 0 || !Number.isSafeInteger(amountCents(raw, it.price))) {
+        qtyInput.value = String(it.qty);
+        toast('数量须大于 0 且金额在可计算范围内', true);
+      }
+    });
 
     function save() {
       if (saving) return;
@@ -485,9 +809,9 @@ Views.order = {
       }
       if (!draft.items.length || draft.items.some(it => !String(it.name || '').trim()
           || String(it.qty).trim() === '' || !Number.isFinite(Number(it.qty)) || Number(it.qty) <= 0
-          || !Number.isFinite(Number(it.price)) || Number(it.price) < 0
+          || !isValidMoney(it.price)
           || !Number.isSafeInteger(amountCents(it.qty, it.price)))) {
-        toast('请检查货品：名称必填、数量须大于 0、单价须非负，金额不能超出可计算范围', true);
+        toast('请检查货品：名称必填、数量须大于 0、单价须非负且最多两位小数，金额不能超出可计算范围', true);
         return;
       }
       const clean = draft.items.map(it => ({
@@ -543,6 +867,7 @@ Views.order = {
             customer,
             items: clean,
             total,
+            note: (draft.note || '').trim(),
           };
           if (!draft.id) return Store.addOrder(payload);
           const updated = Store.updateOrder(draft.id, payload);
@@ -566,7 +891,7 @@ Views.order = {
   renderView(id) {
     const o = Store.getOrder(id);
     const el = document.createElement('div');
-    el.className = 'view active';
+    el.className = 'view active order-editor-view';
     if (!o) {
       el.innerHTML = `<div class="empty"><div class="em-t">单据不存在</div><button class="btn btn-primary" data-act="back">返回</button></div>`;
       el.addEventListener('click', e => { if (e.target.closest('[data-act="back"]')) location.hash = '#/orders'; });
@@ -612,7 +937,7 @@ Views.order = {
                 ${o.items.map((it, i) => `
                   <tr>
                     <td class="num">${i + 1}</td>
-                    <td class="left">${esc(it.name)}</td>
+                    <td class="left">${esc(it.name)}${it.remark ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">备注：${esc(it.remark)}</div>` : ''}</td>
                     <td>${esc(it.spec || '-')}</td>
                     <td>${esc(it.unit || '-')}</td>
                     <td class="num">${fmtNum(it.qty)}</td>
@@ -621,6 +946,7 @@ Views.order = {
                   </tr>`).join('')}
               </tbody>
             </table>
+            ${o.note ? `<div class="dc-line" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)"><span class="k">整单备注</span><span class="v" style="white-space:pre-wrap">${esc(o.note)}</span></div>` : ''}
           </div>
           <div class="dc-foot">
             <span class="f-lab">共 <span class="doc-quantity">${fmtNum(qtySum)}</span> 件</span>
@@ -671,6 +997,7 @@ Views.order = {
       id: o.id, no: o.no, date: o.date,
       operator: o.operator || '',
       customer: o.customer ? { ...o.customer } : null,
+      note: o.note || '',
       items: o.items.map(i => ({ pid: i.pid, name: i.name, spec: i.spec || '', unit: i.unit || '', qty: String(i.qty), price: String(i.price), amount: i.amount, remark: i.remark || '' })),
     };
     return this.renderNew();

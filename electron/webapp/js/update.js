@@ -141,11 +141,13 @@
     version = v;
     setModal({
       title: '更新已下载',
-      subtitle: '新版本' + (v ? ' v' + v : '') + '已下载完成，正在退出并安装…',
-      actions: [{ label: '立即安装', kind: 'btn-primary', onClick: () => bridge.installUpdate() }],
+      subtitle: '新版本' + (v ? ' v' + v : '') + '已下载完成。建议先保存手头单据，再立即重启安装；也可稍后在退出软件时自动完成更新。',
+      actions: [
+        { label: '退出时再安装', onClick: () => { closeModal(); toast('将在退出程序时自动安装新版本'); } },
+        { label: '立即重启并安装', kind: 'btn-primary', onClick: () => bridge.installUpdate() },
+      ],
     });
-    emit({ phase: 'downloaded', version, hint: '更新已下载，即将安装' });
-    setTimeout(() => { try { bridge.installUpdate(); } catch (_) { /* ignore */ } }, 900);
+    emit({ phase: 'downloaded', version, hint: '更新已下载，待重启安装' });
   }
 
   function handle(payload, isManual) {

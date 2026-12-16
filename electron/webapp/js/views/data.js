@@ -84,8 +84,8 @@ function dataListView({ kind, title, editId }) {
           <div class="field"><label class="lab">单位</label><input data-role="unit" value="${esc(d ? d.unit : '')}"></div>
         </div>
         <div class="field-row">
-          <div class="field"><label class="lab">默认单价</label><input data-role="price" type="number" inputmode="decimal" value="${d && d.price != null ? d.price : ''}"></div>
-          <div class="field"><label class="lab">成本价</label><input data-role="cost" type="number" inputmode="decimal" value="${d && d.cost != null ? d.cost : ''}"></div>
+          <div class="field"><label class="lab">默认单价</label><input data-role="price" type="number" min="0" step="0.01" inputmode="decimal" value="${d && d.price != null ? d.price : ''}"></div>
+          <div class="field"><label class="lab">成本价</label><input data-role="cost" type="number" min="0" step="0.01" inputmode="decimal" value="${d && d.cost != null ? d.cost : ''}"></div>
         </div>
         <div class="field"><label class="lab">备注</label><input data-role="remark" value="${esc(d ? d.remark : '')}"></div>
         <div class="btn-row" style="padding:4px 0 0">
@@ -120,6 +120,7 @@ function dataListView({ kind, title, editId }) {
       }
     });
     const itemHtml = item => {
+      const count = isCustomers ? (orderCounts.get(String(item.id)) || 0) : 0;
       const main = kind === 'customers'
         ? { t: item.name, s: [item.phone, item.address].filter(Boolean).join(' · ') || '无联系方式', extra: '客户' }
         : { t: item.name, s: [item.code, item.spec, item.unit].filter(Boolean).join(' · ') || '无规格', extra: item.price != null ? '¥' + fmtPrice(item.price) : '无价' };
@@ -130,8 +131,14 @@ function dataListView({ kind, title, editId }) {
             <div class="li-sub">${esc(main.s)}</div>
           </div>
           <div class="li-end"><div class="num" style="font-size:13px;color:var(--muted);font-weight:600">${esc(main.extra)}</div>
-            <div class="cap">${isCustomers ? (orderCounts.get(String(item.id)) || 0) + ' 张单' : ''}</div>
+            <div class="cap">${isCustomers ? count + ' 张单' : ''}</div>
           </div>
+          ${isCustomers ? `
+            <div class="cust-row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-cust-act="edit" data-cust-id="${esc(item.id)}">编辑</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-cust-act="orders" data-cust-id="${esc(item.id)}">历史单据</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" data-cust-act="del" data-cust-id="${esc(item.id)}">删除</button>
+            </div>` : ''}
           <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
         </div>`;
     };
@@ -173,9 +180,40 @@ function dataListView({ kind, title, editId }) {
 
   render();
 
+  const performRowAction = async (action, target) => {
+    if (!target) return;
+    if (action === 'edit') { st.editing = target.id; render(); return; }
+    if (action === 'orders') {
+      Views.orders.state.kw = ''; Views.orders.state.range = 'all';
+      location.hash = '#/orders?customer=' + encodeURIComponent(target.id);
+      return;
+    }
+    if (action === 'del') {
+      let text = target.name;
+      if (isCustomers) {
+        const linked = Store.listOrders().filter(o => o.customer && String(o.customer.id) === String(target.id)).length;
+        text = linked > 0
+          ? `「${target.name}」名下有 ${linked} 张历史送货单。删除仅从客户档案移除，历史单据不会被删除，但后续开单不再自动带出该客户。`
+          : `确认删除客户「${target.name}」？删除后不可恢复。`;
+      }
+      const ok = await confirmDialog({ title: `删除${kind === 'customers' ? '客户' : '商品'}？`, text, okText: '删除', danger: true });
+      if (!ok) return;
+      try { kind === 'customers' ? Store.deleteCustomer(target.id) : Store.deleteProduct(target.id); }
+      catch(error) { toast(error.message || '删除失败',true);return; }
+      toast('已删除');
+      render();
+    }
+  };
+
   el.addEventListener('click', async e => {
     const letter = e.target.closest('[data-customer-letter]');
     if (letter) { if (!letter.disabled) jumpToLetter(letter.dataset.customerLetter); return; }
+    const custAct = e.target.closest('[data-cust-act]');
+    if (custAct && isCustomers) {
+      const target = Store.getCustomer(custAct.dataset.custId);
+      await performRowAction(custAct.dataset.custAct, target);
+      return;
+    }
     const act = e.target.closest('[data-act]');
     if (act) {
       const a = act.dataset.act;
@@ -194,10 +232,10 @@ function dataListView({ kind, title, editId }) {
             const inp = $('[data-role="' + k + '"]', el);
             if (inp) payload[k] = inp.value.trim();
           });
-          const p = parseFloat($('[data-role="price"]', el).value);
-          payload.price = Number.isFinite(p) ? p : undefined;
-          const c = parseFloat($('[data-role="cost"]', el).value);
-          payload.cost = Number.isFinite(c) ? c : undefined;
+          try {
+            payload.price = readOptionalMoney($('[data-role="price"]', el), '商品单价');
+            payload.cost = readOptionalMoney($('[data-role="cost"]', el), '成本价');
+          } catch (error) { toast(error.message, true); return; }
         }
         if (st.editing !== 'new') payload.id = st.editing;
         try { if (kind === 'products') Store.assertProductBarcode(payload); kind === 'customers' ? Store.upsertCustomer(payload) : Store.upsertProduct(payload); }
@@ -228,18 +266,7 @@ function dataListView({ kind, title, editId }) {
         res(o.dataset.o);
       });
     });
-    if (doEdit === 'edit') { st.editing = target.id; render(); }
-    else if (doEdit === 'del') {
-      const ok = await confirmDialog({ title: `删除${kind === 'customers' ? '客户' : '商品'}？`, text: target.name, okText: '删除', danger: true });
-      if (!ok) return;
-      try { kind === 'customers' ? Store.deleteCustomer(target.id) : Store.deleteProduct(target.id); }
-      catch(error) { toast(error.message || '删除失败',true);return; }
-      toast('已删除');
-      render();
-    } else if (doEdit === 'orders') {
-      Views.orders.state.kw = '';Views.orders.state.range = 'all';
-      location.hash = '#/orders?customer=' + encodeURIComponent(target.id);
-    }
+    await performRowAction(doEdit, target);
   });
 
   el.addEventListener('input', e => {
@@ -318,7 +345,14 @@ function productCardView(params) {
     return /[\u4e00-\u9fff]/.test(first) ? first : s.replace(/\s+/g, '').slice(0, 2).toUpperCase();
   };
 
-  const st = { kw: '', category: 'all', editing: null, image: '' };
+  const STATUS_FILTERS = [
+    { key: 'all', label: '全部', match: () => true },
+    { key: 'active', label: '在售', match: p => !p.archived },
+    { key: 'archived', label: '已下架', match: p => !!p.archived },
+    { key: 'no-barcode', label: '缺条码', match: p => !p.archived && !String(p.barcode || '').trim() },
+    { key: 'no-image', label: '缺图', match: p => !p.archived && !String(p.image || '').trim() },
+  ];
+  const st = { kw: '', category: 'all', status: 'all', editing: null, image: '' };
   // 支持 #/products?cat=drink 直接定位到某个分类（工作台沙盘卡片点进来）
   const wantCat = params && params.cat ? String(params.cat) : '';
   if (wantCat && CATS.some(c => c.key === wantCat)) st.category = wantCat;
@@ -336,6 +370,7 @@ function productCardView(params) {
     </div>
     <div data-role="browse">
       <div class="pm-cats" data-role="cats" role="tablist" aria-label="商品分类"></div>
+      <div class="pm-filters" data-role="status-filters" role="group" aria-label="商品状态筛选"></div>
       <div class="pm-grid" data-role="grid"></div>
     </div>
     <div data-role="form" class="hidden"></div>`;
@@ -343,7 +378,7 @@ function productCardView(params) {
   const cardHtml = p => `
     <div class="pm-card${p.archived ? ' pm-card--archived' : ''}" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="编辑商品 ${esc(p.name)}">
       <div class="pm-thumb" style="background:${grad(p.name)}">
-        ${p.image ? `<img class="pm-thumb-img" src="${esc(productImageUrl(p.image))}" alt="${esc(p.name)}" width="160" height="120" loading="lazy" decoding="async" onerror="this.style.display='none';var m=this.parentElement.querySelector('.pm-mono');if(m)m.style.display='block';">` : ''}
+        ${p.image ? `<img class="pm-thumb-img" src="${esc(productImageUrl(p.image))}" alt="${esc(p.name)}" width="160" height="120" loading="lazy" decoding="async" data-img-fallback="mono-block">` : ''}
         <span class="pm-mono" aria-hidden="true"${p.image ? ' style="display:none"' : ''}>${esc(mono(p.name))}</span>
         ${catOf(p) ? `<span class="pm-chip"><svg viewBox="0 0 24 24" aria-hidden="true">${catIcon(catOf(p))}</svg>${esc(catLabel(catOf(p)))}</span>` : ''}
         ${p.archived ? `<span class="pm-off-badge">已下架</span>` : ''}
@@ -386,8 +421,8 @@ function productCardView(params) {
         <div class="field"><label class="lab">单位</label><input data-role="unit" value="${esc(d ? d.unit : '')}"></div>
       </div>
       <div class="field-row">
-        <div class="field"><label class="lab">默认单价</label><input data-role="price" type="number" inputmode="decimal" value="${d && d.price != null ? d.price : ''}"></div>
-        <div class="field"><label class="lab">成本价</label><input data-role="cost" type="number" inputmode="decimal" value="${d && d.cost != null ? d.cost : ''}"></div>
+        <div class="field"><label class="lab">默认单价</label><input data-role="price" type="number" min="0" step="0.01" inputmode="decimal" value="${d && d.price != null ? d.price : ''}"></div>
+        <div class="field"><label class="lab">成本价</label><input data-role="cost" type="number" min="0" step="0.01" inputmode="decimal" value="${d && d.cost != null ? d.cost : ''}"></div>
       </div>
       <div class="field"><label class="lab">备注</label><input data-role="remark" value="${esc(d ? d.remark : '')}"></div>
       <div class="field">
@@ -417,9 +452,27 @@ function productCardView(params) {
       </button>`).join('');
   };
 
-  const currentList = () => {
+  const baseList = () => {
     let list = Store.listProducts(st.kw, { includeArchived: true });
     if (st.category !== 'all') list = list.filter(p => catOf(p) === st.category);
+    return list;
+  };
+
+  const renderStatusFilters = (base) => {
+    const box = $('[data-role="status-filters"]', el);
+    if (!box) return;
+    box.innerHTML = STATUS_FILTERS.map(f => {
+      const cnt = base.filter(f.match).length;
+      const on = st.status === f.key;
+      return `<button type="button" class="pm-filter-pill${on ? ' on' : ''}" data-status="${f.key}" aria-pressed="${on}">${f.label} <span>${cnt}</span></button>`;
+    }).join('');
+  };
+
+  const currentList = () => {
+    const base = baseList();
+    renderStatusFilters(base);
+    const activeFilter = STATUS_FILTERS.find(f => f.key === st.status) || STATUS_FILTERS[0];
+    const list = base.filter(activeFilter.match);
     // 在售在前，已下架排在后面
     return list.slice().sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
   };
@@ -465,7 +518,7 @@ function productCardView(params) {
     gridList = list;
     gridRendered = 0;
     const grid = $('[data-role="grid"]', el);
-    const emptyHint = list.length ? '' : `<div class="pm-empty">${(st.kw || st.category !== 'all') ? '没有找到匹配的商品' : '还没有商品，点上方「+」添加第一个商品'}</div>`;
+    const emptyHint = list.length ? '' : `<div class="pm-empty">${(st.kw || st.category !== 'all' || st.status !== 'all') ? '没有找到匹配的商品' : '还没有商品，点上方「+」添加第一个商品'}</div>`;
     grid.innerHTML = '';
     // 「添加商品」卡固定放在第一位
     const addWrap = document.createElement('div');
@@ -576,6 +629,9 @@ function productCardView(params) {
   el.addEventListener('click', async e => {
     const catBtn = e.target.closest('[data-cat]');
     if (catBtn) { st.category = catBtn.dataset.cat; renderCats(); renderGrid(); return; }
+
+    const statusBtn = e.target.closest('[data-status]');
+    if (statusBtn) { st.status = statusBtn.dataset.status; renderGrid(); return; }
 
     const restore = e.target.closest('[data-restore]');
     if (restore) {

@@ -89,7 +89,19 @@ Views.bill = {
 
     el.addEventListener('click', async e => {
       if (e.target.closest('[data-act="back"]')) { history.length > 1 ? history.back() : (location.hash = '#/stats'); return; }
-      if (e.target.closest('[data-act="print"]')) { if(!ensureExportable())return; if(window.Android?.printPdf)await window.Android.printPdf('客户账单');else window.print(); return; }
+      if (e.target.closest('[data-act="print"]')) {
+        if (!ensureExportable()) return;
+        if (st.editing) {
+          st.title = $('[data-role="eTitle"]', el).value.trim() || st.title;
+          st.note = $('[data-role="eNote"]', el).value.trim();
+          st.editing = false;
+          $('[data-role="editBox"]', el).classList.add('hidden');
+          $('[data-role="paperBox"]', el).innerHTML = paperHtml();
+        }
+        if (window.Android?.printPdf) await window.Android.printPdf('客户账单');
+        else window.print();
+        return;
+      }
       if (e.target.closest('[data-act="edit"]')) {
         st.editing = !st.editing;
         $('[data-role="editBox"]', el).classList.toggle('hidden', !st.editing);

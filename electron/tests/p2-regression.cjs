@@ -32,17 +32,17 @@ app.whenReady().then(async () => {
   await js(`Store.clearAll();DNSDesktop.setSceneEnabled(false);window.messages=[];window.p2Toast=toast;window.toast=(message,...args)=>{messages.push(message);p2Toast(message,...args);};
     window.fx={customer:Store.upsertCustomer({name:'小数对账客户',phone:'00123'}),danger:Store.upsertCustomer({name:'=1+1',phone:'+86123'})};
     Store.setSettings({company:'P2 验证店铺',note:'默认结算说明：次月5号前付款'});
-    fx.order=Store.addOrder({no:'MATCH-1',date:'2026-11-12',customer:fx.customer,items:[{name:'小数数量商品',unit:'kg',qty:0.001,price:100,amount:0.1},{name:'小数单价商品',unit:'袋',qty:100,price:0.125,amount:12.5}],total:12.6});
+    fx.order=Store.addOrder({no:'MATCH-1',date:'2026-11-12',customer:fx.customer,items:[{name:'小数数量商品',unit:'kg',qty:0.001,price:100,amount:0.1},{name:'小数单价商品',unit:'袋',qty:10,price:1.25,amount:12.5}],total:12.6});
     Store.addOrder({no:'OTHER-2',date:'2026-11-13',customer:fx.customer,items:[{name:'其他商品',qty:1,price:2,amount:2}],total:2});
     Store.addOrder({no:'CSV-3',date:'2026-11-14',customer:fx.danger,operator:'@制单人',items:[{name:${JSON.stringify('A\rB')},qty:1,price:3,amount:3,remark:${JSON.stringify('第一行\r\n第二行')}}],total:3});
-    fx.product=Store.upsertProduct({name:${JSON.stringify('控制字符\u000b_x000B_😀')},price:0.125});window.beforePrecisionOrder=JSON.stringify(Store.getOrder(fx.order.id));void 0`);
+    fx.product=Store.upsertProduct({name:${JSON.stringify('控制字符\u000b_x000B_😀')},price:1.25});window.beforePrecisionOrder=JSON.stringify(Store.getOrder(fx.order.id));void 0`);
 
   await check('print HTML and PNG preserve fractional quantity and unit price', async () => {
     await nav('#/print?id=' + await js('fx.order.id'));
     const cells = await js('Array.from(document.querySelectorAll("#print-view .doc-num")).map(cell=>cell.textContent)');
-    for (const value of ['0.001', '100.00', '0.10', '100', '0.125', '12.50']) assert.ok(cells.includes(value), value);
+    for (const value of ['0.001', '100.00', '0.10', '10', '1.25', '12.50']) assert.ok(cells.includes(value), value);
     const drawn = await js(`(()=>{const original=CanvasRenderingContext2D.prototype.fillText,drawn=[];CanvasRenderingContext2D.prototype.fillText=function(text,...args){drawn.push(String(text));return original.call(this,text,...args)};try{drawDocToCanvas(Store.getOrder(fx.order.id),Store.getSettings());return drawn}finally{CanvasRenderingContext2D.prototype.fillText=original}})()`);
-    for (const value of ['0.001', '0.125', '12.50']) assert.ok(drawn.includes(value));
+    for (const value of ['0.001', '1.25', '12.50']) assert.ok(drawn.includes(value));
     const png = await save('送货单_MATCH-1.png', 'document.querySelector("[data-act=save-img]").click()');
     assert.equal(fs.readFileSync(png).subarray(1, 4).toString(), 'PNG');
     fs.writeFileSync(path.join(OUT, 'precision.pdf'), await win.webContents.printToPDF({ printBackground: true }));
@@ -57,12 +57,12 @@ app.whenReady().then(async () => {
   });
   await check('bill preview and its Excel retain edited title, note and decimal values', async () => {
     await nav('#/bill?m=2026-11&c=' + await js('fx.customer.id'));
-    const text = await js('document.querySelector(".bill-paper").textContent'); assert.ok(text.includes('0.001') && text.includes('0.125'));
+    const text = await js('document.querySelector(".bill-paper").textContent'); assert.ok(text.includes('0.001') && text.includes('1.25'));
     await js(`document.querySelector('[data-act=edit]').click();document.querySelector('[data-role=eTitle]').value='本月小数对账单';document.querySelector('[data-role=eNote]').value=${JSON.stringify('编辑后的结算条款：次月5号前付款\n请注明送货单号')};document.querySelector('[data-act=edit-save]').click();void 0`);
     const file = await save('账单_小数对账客户_2026-11.xlsx', 'document.querySelector("#desktop-reader [data-act=export]").click()');
     const xml = entry(file, 'xl/worksheets/sheet1.xml');
     assert.ok(xml.includes('本月小数对账单')); assert.ok(xml.includes('编辑后的结算条款：次月5号前付款')); assert.ok(xml.includes('请注明送货单号'));
-    assert.ok(xml.includes('<v>0.001</v>') && xml.includes('<v>0.125</v>'));
+    assert.ok(xml.includes('<v>0.001</v>') && xml.includes('<v>1.25</v>'));
     fs.copyFileSync(file, path.join(OUT, 'edited-bill.xlsx'));
     fs.writeFileSync(path.join(OUT, 'bill-note.png'), (await win.webContents.capturePage()).toPNG());
   });
@@ -90,7 +90,7 @@ app.whenReady().then(async () => {
     const xml = entry(file, 'xl/worksheets/sheet1.xml'); assert.ok(xml.includes('MATCH-1')); assert.ok(!xml.includes('OTHER-2') && !xml.includes('CSV-3'));
   });
   await check('clearing a pending search cannot later reapply the old keyword', async () => {
-    const file = await save('送货单_全部.xlsx', `(()=>{const input=document.querySelector('#dispatch-collection [data-role=kw]');input.value='OTHER';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#dispatch-collection [data-act=clear]').click();document.querySelector('#dispatch-collection [data-act=export]').click()})()`);
+    const file = await save('送货单_全部.xlsx', `(()=>{const input=document.querySelector('#dispatch-collection [data-role=kw]');input.value='OTHER';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#dispatch-collection [data-act=clear-kw]').click();document.querySelector('#dispatch-collection [data-act=export]').click()})()`);
     const xml = entry(file, 'xl/worksheets/sheet1.xml'); assert.ok(xml.includes('MATCH-1') && xml.includes('OTHER-2') && xml.includes('CSV-3'));
     await pause(250); assert.equal(await js('Views.orders.state.kw'), '');
   });

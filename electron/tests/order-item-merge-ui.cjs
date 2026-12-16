@@ -50,7 +50,7 @@ app.whenReady().then(async () => {
     fixture.water=Store.upsertProduct({name:'怡宝合并测试水',barcode:'990001',spec:'555ml',unit:'瓶',price:2,image:${JSON.stringify(image)}});
     fixture.twin=Store.upsertProduct({name:'怡宝合并测试水',barcode:'990002',spec:'555ml',unit:'瓶',price:2,image:${JSON.stringify(image)}});
     fixture.unique=Store.upsertProduct({name:'唯一手输商品',barcode:'990003',spec:'500ml',unit:'瓶',price:3.33,image:${JSON.stringify(image)}});
-    fixture.fraction=Store.upsertProduct({name:'小数合并商品',barcode:'990004',spec:'1kg',unit:'kg',price:0.125});
+    fixture.fraction=Store.upsertProduct({name:'小数合并商品',barcode:'990004',spec:'1kg',unit:'kg',price:0.25});
     fixture.free=Store.upsertProduct({name:'免费合并商品',barcode:'990005',spec:'1件',unit:'件',price:0});
     Store.importJSON(Store.exportJSON());void 0`);
   const fixture = await js('fixture'); let firstSaved;
@@ -149,10 +149,10 @@ app.whenReady().then(async () => {
     const saved = await saveOrder(); assert.equal(saved.items.length, 1); assert.equal(saved.items[0].qty, 0.3); assert.equal(saved.total, 0.6);
     assert.equal(await js('Store.countAll().products'), products + 1);
   });
-  await check('fractional prices round once after merging and a repeated confirm is applied only once', async () => {
-    await open(); await addLine({ pid: fixture.fraction.id, qty: '1', price: '0.125' });
-    await addLine({ pid: fixture.fraction.id, qty: '1', price: '0.125', double: true });
-    assert.equal(await js('mergeDraft.items.length'), 1); assert.equal(await js('Number(mergeDraft.items[0].qty)'), 2); assert.equal(await js('mergeDraft.total'), 0.25);
+  await check('fractional quantities round once after merging and a repeated confirm is applied only once', async () => {
+    await open(); await addLine({ pid: fixture.fraction.id, qty: '0.5', price: '0.25' });
+    await addLine({ pid: fixture.fraction.id, qty: '0.5', price: '0.25', double: true });
+    assert.equal(await js('mergeDraft.items.length'), 1); assert.equal(await js('Number(mergeDraft.items[0].qty)'), 1); assert.equal(await js('mergeDraft.total'), 0.25);
     const saved = await saveOrder(); assert.equal(saved.items[0].amount, 0.25); assert.equal(saved.total, 0.25);
   });
   await check('overflow stays in the item dialog and leaves the previous quantity unchanged', async () => {

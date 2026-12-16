@@ -137,7 +137,10 @@ function drawDocToCanvas(o, s) {
     + 6 + metaH + 6;
   const upperLines = wrap('金额（大写）：' + amountUpper(o.total), innerW - 16, '15px ' + font);
   const upperHeight = Math.max(26, upperLines.length * 18 + 8);
-  const H = headTop + 24 + rows.length * ROW_H + 32 + upperHeight + 36;
+  const noteText = String(o.note || '').trim();
+  const noteLines = noteText ? wrap('备注：' + noteText, innerW - 16, '14px ' + font) : [];
+  const noteHeight = noteLines.length ? Math.max(28, noteLines.length * 19 + 12) + 10 : 0;
+  const H = headTop + 24 + rows.length * ROW_H + 32 + upperHeight + noteHeight + 36;
 
   const canvas = document.createElement('canvas');
   canvas.width = W * scale; canvas.height = H * scale;
@@ -247,6 +250,16 @@ function drawDocToCanvas(o, s) {
   ctx.font = '15px ' + font;
   upperLines.forEach((text, i) => ctx.fillText(text, padL + 8, y + 14 + i * 19));
   y += upperHeight;
+  if (noteLines.length) {
+    const boxH = Math.max(28, noteLines.length * 19 + 12);
+    y += 10;
+    ctx.strokeStyle = '#555';
+    ctx.strokeRect(padL, y, innerW, boxH);
+    ctx.textAlign = 'left';
+    ctx.font = '14px ' + font;
+    noteLines.forEach((text, i) => ctx.fillText(text, padL + 8, y + 15 + i * 19));
+    y += boxH;
+  }
 
   // 制单人与收货签章并列。
   ctx.font = '14px "SimSun","Microsoft YaHei",sans-serif';
@@ -332,6 +345,7 @@ Views.print = {
               <tr><td colspan="7" class="t-cap"><span>金额（大写）：</span><b>${esc(amountUpper(o.total))}</b></td></tr>
             </tfoot>
           </table>
+          ${o.note && String(o.note).trim() ? `<div class="d-note" style="white-space:pre-wrap">备注：${esc(String(o.note).trim())}</div>` : ''}
           <div class="d-sign">
             <div>制单人：${esc(o.operator || '')}</div>
             <div>收货签章：</div>
