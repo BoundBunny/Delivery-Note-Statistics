@@ -30,13 +30,30 @@ app.whenReady().then(async () => {
     if (doubleSuffix) { await pause(20); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); }
     await pause(150);
   };
-  const screenshot = async name => { fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
+  const screenshot = async name => {
+    // Reload can discard the Windows compositor surface briefly. Repaint the
+    // isolated test window before capture; never hide an application assertion.
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        win.show();
+        win.webContents.invalidate();
+        await pause(150);
+        fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG());
+        return;
+      } catch (error) {
+        lastError = error;
+        if (!error.message.includes('display surface')) throw error;
+      }
+    }
+    throw lastError;
+  };
   await wait('!!window.DNSDesktop?.ready && !!window.ScanOrders'); win.show(); win.focus(); win.setContentSize(1440, 950); win.webContents.setBackgroundThrottling(false);
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => { if (/^https?:/i.test(details.url)) requests.push(details.url); callback({ cancel: false }); });
   await js(`Store.clearAll(); DNSDesktop.setSceneEnabled(false); window.scanFixture = { customer: Store.upsertCustomer({name:'扫码验证便利店',phone:'0012345'}), water:Store.upsertProduct({name:'扫码验证饮用水',barcode:'0012345678901',spec:'500ml',unit:'瓶',price:2}), missing:Store.upsertProduct({name:'待定价商品',barcode:'0012345678902',unit:'袋'}) }; void 0`);
   const expectedVersion = require('../package.json').version;
-  await check('package version appears in runtime and navigation', async () => {
-    assert.match(expectedVersion, /^\d+\.\d+\.\d+$/); assert.equal(await js('document.querySelector(".navigation .version").textContent'), 'V ' + expectedVersion);
+  await check('header no longer shows the version stamp', async () => {
+    assert.match(expectedVersion, /^\d+\.\d+\.\d+$/); assert.equal(await js('document.querySelector(".app-header .version") === null'), true);
   });
   await check('first HID keyboard scan opens a new draft; three scans produce one three-unit row', async () => {
     await js('document.activeElement.blur(); void 0'); await scan('0012345678901'); await wait('location.hash === "#/order/scan" && !!document.querySelector("[data-scan-input]")');

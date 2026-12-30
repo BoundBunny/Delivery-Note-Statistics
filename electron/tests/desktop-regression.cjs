@@ -141,7 +141,8 @@ app.whenReady().then(async()=>{
   await check('minimum desktop viewport keeps navigation and actions usable',async()=>{
     win.setContentSize(1024,680);await pause(300);
     assert.ok((await js('document.documentElement.scrollWidth'))<=(await js('innerWidth')));
-    assert.equal(await js('document.querySelectorAll("#desktop-app .nav-item").length'),5);
+    assert.deepEqual(await js('Array.from(document.querySelectorAll("#desktop-app .nav-item"),b=>b.dataset.module)'),['products','customers','suppliers','stats']);
+    assert.equal(await js(`Array.from(document.querySelectorAll('#desktop-app .nav-item')).every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;})`),true);
     await nav('#/order/new');assert.ok(await js('!!document.querySelector("#view-container [data-act=save]")'));
     fs.writeFileSync(path.join(OUT,'minimum-edit.png'),(await win.webContents.capturePage()).toPNG());
   });

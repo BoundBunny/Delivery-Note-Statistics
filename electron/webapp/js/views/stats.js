@@ -8,17 +8,19 @@ window.Views = window.Views || {};
 function salesTrendChart(rows, { compact = false } = {}) {
   const max = Math.max(0, ...rows.map(row => row.total));
   const power = Math.pow(10, Math.floor(Math.log10(max || 1)));
-  const ceiling = ([1, 2, 5, 10].find(step => step * power >= max) || 10) * power;
+  const ceiling = max > 0 ? ([1, 2, 5, 10].find(step => step * power >= max) || 10) * power : 0;
   const tick = value => value >= 1e12 ? fmtNum(value / 1e12) + '万亿'
     : value >= 1e8 ? fmtNum(value / 1e8) + '亿'
     : value >= 1e4 ? fmtNum(value / 1e4) + '万' : fmtNum(value);
   const slot = compact ? 24 : Math.max(96, ...rows.map(row => fmtMoney(row.total).length * 7 + 16));
+  const top = ceiling > 0 ? tick(ceiling) : '—';
+  const middle = ceiling > 0 ? tick(ceiling / 2) : '';
   const label = rows.map(row => row.day + '，销售额 ' + fmtMoney(row.total) + ' 元').join('；');
   return `<div class="sales-chart${compact ? ' sales-chart-compact' : rows.length === 1 ? ' sales-chart-single' : ''}" role="img" aria-label="${esc(label)}">
-    <div class="sales-axis" aria-hidden="true"><span class="sales-unit">元</span><span class="sales-tick sales-tick-top">${tick(ceiling)}</span><span class="sales-tick sales-tick-mid">${tick(ceiling / 2)}</span><span class="sales-tick sales-tick-zero">0</span></div>
+    <div class="sales-axis" aria-hidden="true"><span class="sales-unit">元</span><span class="sales-tick sales-tick-top">${top}</span><span class="sales-tick sales-tick-mid">${middle}</span><span class="sales-tick sales-tick-zero">0</span></div>
     <div class="sales-plot-window"><div class="bar-trend" style="--trend-count:${rows.length};--trend-slot:${slot}px">
       ${rows.map(row => `<div class="bt-col" title="${esc(row.day)} · 销售额 ¥${fmtMoney(row.total)}${row.count == null ? '' : ' · ' + row.count + ' 张单据'}">
-        <div class="bt-plot"><div class="bt-bar${row.total > 0 ? ' bt-bar--nonzero' : ''}" style="height:${row.total / ceiling * 100}%"></div>${compact ? '' : `<span class="bt-value" style="bottom:calc(${row.total / ceiling * 100}% + 4px)">${fmtMoney(row.total)}</span>`}</div>
+        <div class="bt-plot"><div class="bt-bar${row.total > 0 ? ' bt-bar--nonzero' : ''}" style="height:${ceiling > 0 ? row.total / ceiling * 100 : 0}%"></div>${compact ? '' : `<span class="bt-value" style="bottom:calc(${ceiling > 0 ? row.total / ceiling * 100 : 0}% + 4px)">${fmtMoney(row.total)}</span>`}</div>
         <div class="bt-x">${row.day.slice(5).replace('-', '/')}</div>
       </div>`).join('')}
     </div></div>
@@ -89,7 +91,8 @@ Views.stats = {
     let chartObserver = null;
 
     const compute = () => {
-      const list = Store.listOrders({ from: st.from || undefined, to: st.to || undefined });
+       const list = Store.listOrders({ from: st.from || undefined, to: st.to || undefined });
+       const purchases = Store.listPurchases ? Store.listPurchases({ from: st.from || undefined, to: st.to || undefined }) : [];
       const orders = list.length;
       const qtySum = sumQuantities(list.flatMap(o => o.items.map(i => i.qty)));
       const total = Math.round(list.reduce((a, o) => a + (o.total || 0), 0) * 100) / 100;
@@ -141,14 +144,16 @@ Views.stats = {
       const custRank = Object.values(custMap).map(row=>[row.name,row.total]).sort((a, b) => b[1] - a[1]).slice(0, 8);
       const prodAll = Object.values(prodMap).sort((a, b) => b.total - a.total || b.qty - a.qty);
       const salesDays = Object.keys(dayMap).sort();
-      return { orders, qtySum, total, customers: custSet.size, dayMap, dayCounts, salesDays, custRank, prodAll };
+       const purchaseTotal = Math.round(purchases.reduce((a, p) => a + (p.total || 0), 0) * 100) / 100;
+       return { orders, qtySum, total, purchaseCount: purchases.length, purchaseTotal, customers: custSet.size, dayMap, dayCounts, salesDays, custRank, prodAll };
     };
 
     const render = () => {
-      if(!validDateRange(st.from,st.to)){
+       if(!validDateRange(st.from,st.to)){
         chartObserver?.disconnect();
         for(const key of ['trend','custRank','prodRank'])$('[data-role="'+key+'"]',el).textContent='日期范围无效，请修正后查询';
-        for(const key of ['c1','c2','c3','c4'])$('[data-role="'+key+'"]',el).textContent='—';
+         for(const key of ['c1','c2','c3','c4'])$('[data-role="'+key+'"]',el).textContent='—';
+         $('[data-role="purchaseSummary"]',el).textContent='日期范围无效';
         $('[data-role="range"]',el).textContent='日期范围无效';return;
       }
       const d = compute();
@@ -234,6 +239,14 @@ Views.stats = {
       $('[data-role="c2"]', el).innerHTML = numberHtml(d.qtySum, { label: '销售件数', maxLength: 9 });
       $('[data-role="c3"]', el).innerHTML = numberHtml(d.total, { money: true, prefix: '¥', label: '销售额' });
       $('[data-role="c4"]', el).textContent = d.customers;
+      const diff = Math.round((d.total - d.purchaseTotal) * 100) / 100;
+      $('[data-role="purchaseSummary"]', el).innerHTML = `
+        <div class="ps-metrics">
+          <div class="ps-cell"><span class="ps-lab">进货单数</span><b class="ps-val">${d.purchaseCount} 张</b></div>
+          <div class="ps-cell"><span class="ps-lab">进货总额</span><b class="ps-val">¥${fmtMoney(d.purchaseTotal)}</b></div>
+          <div class="ps-cell"><span class="ps-lab">销售 − 进货差额</span><b class="ps-val ${diff >= 0 ? 'is-pos' : 'is-neg'}">${diff >= 0 ? '+¥' + fmtMoney(diff) : '-¥' + fmtMoney(Math.abs(diff))}</b></div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="open-purchases">查看进货单 ›</button>`;
       $('[data-role="range"]', el).textContent = (st.from || '全部') + ' 至 ' + (st.to || '全部');
       const ym = st.billYm || todayStr().slice(0, 7);
       $('[data-role="billYm"]', el).value = ym;
@@ -253,7 +266,7 @@ Views.stats = {
     el.innerHTML = `
       <div class="topbar">
         <h1>数据统计</h1>
-        <button class="icbtn" data-act="export"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg></button>
+        <button type="button" class="icbtn" data-act="export" aria-label="导出 CSV" title="导出 CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg></button>
       </div>
       <div class="seg">
         ${Object.keys(ranges).map(r => `<button data-range="${r}" class="${st.range === r ? 'on' : ''}">${ranges[r][0]}</button>`).join('')}
@@ -264,12 +277,13 @@ Views.stats = {
         <input type="date" data-role="to" value="${esc(st.to)}">
       </div>
       <div style="margin:0 16px 10px;font-size:12px;color:var(--muted)" data-role="range"></div>
-      <div class="stat-cards stats-summary">
+       <div class="stat-cards stats-summary">
         <div class="stat-card amber"><div class="sc-num" data-role="c1">0</div><div class="sc-lab">单据数</div></div>
         <div class="stat-card blue"><div class="sc-num" data-role="c2">0</div><div class="sc-lab">件数</div></div>
         <div class="stat-card red"><div class="sc-num" data-role="c3">¥0</div><div class="sc-lab">销售额</div></div>
-        <div class="stat-card"><div class="sc-num" data-role="c4">0</div><div class="sc-lab">客户数</div></div>
-      </div>
+         <div class="stat-card"><div class="sc-num" data-role="c4">0</div><div class="sc-lab">客户数</div></div>
+       </div>
+       <div class="chart-card"><h3>进货汇总</h3><div class="hint" data-role="purchaseSummary">0 张 · ¥0</div></div>
       <div class="chart-card"><h3>销售趋势</h3><div data-role="trend"></div></div>
       <div class="chart-card"><h3>客户销售排行</h3><div data-role="custRank"></div></div>
       <div class="chart-card"><h3>商品销售排行</h3><div data-role="prodRank"></div></div>
@@ -314,6 +328,7 @@ Views.stats = {
         else if (billBtn.dataset.billX) exportBillXlsx(ym, key, name);
         return;
       }
+      if (e.target.closest('[data-act="open-purchases"]')) { location.hash = '#/purchases'; return; }
       if (e.target.closest('[data-act="bill-all"]')) { exportAllBills(st.billYm || todayStr().slice(0, 7)); return; }
       if (e.target.closest('[data-act="prod-more"]')) { st.prodShowAll = !st.prodShowAll; render(); return; }
       if (e.target.closest('[data-act="export"]')) {

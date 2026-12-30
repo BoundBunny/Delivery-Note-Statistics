@@ -89,6 +89,10 @@ const Store = (() => {
     customers: 'sd_v1_customers',
     products: 'sd_v1_products',
     orders: 'sd_v1_orders',
+    suppliers: 'sd_v1_suppliers',
+    purchases: 'sd_v1_purchases',
+    stockMoves: 'sd_v1_stockmoves',
+    purchaseSeq: 'sd_v1_purchaseseq',
     lastPrices: 'sd_v1_lastprices',
     seqMap: 'sd_v1_seqmap',
   };
@@ -109,6 +113,10 @@ const Store = (() => {
     customers: [],
     products: [],
     orders: [],
+    suppliers: [],
+    purchases: [],
+    stockMoves: [],
+    purchaseSeq: {},
     lastPrices: {},
     seqMap: {},
   };
@@ -493,6 +501,11 @@ const Store = (() => {
         sorted.slice(1).forEach(p => {
           if (['barcode','code','price','cost','remark','category'].some(key => p[key] != null && p[key] !== '' && keep[key] != null && keep[key] !== '' && p[key] !== keep[key])) return;
           if(Object.keys(d.lastPrices||{}).some(key=>key.endsWith(':'+p.id)&&d.lastPrices[key.slice(0,-p.id.length)+keep.id]!=null&&d.lastPrices[key.slice(0,-p.id.length)+keep.id]!==d.lastPrices[key]))return;
+          // 图片、来源标记、内置商品标识、下架状态任一不同 → 视为老板有意分开的两条记录，不合并
+          if (String(p.image || '') !== String(keep.image || '')) return;
+          if (String(p.origin || '') !== String(keep.origin || '')) return;
+          if (String(p.builtinKey || '') !== String(keep.builtinKey || '')) return;
+          if (!!p.archived !== !!keep.archived) return;
           idMap.set(p.id, keep.id);
           drop.add(p.id);
           // 保留条目缺失的字段用被删条目的补齐（不覆盖已有值）
@@ -676,7 +689,7 @@ const Store = (() => {
     const p = getProduct(id);
     if (!p) return false;
     const key = seedKey(p.name, p.spec);
-    return (d.orders || []).some(o => (o.items || []).some(i => i && (
+    return [...d.orders, ...d.purchases].some(o => (o.items || []).some(i => i && (
       i.pid === id || (!i.pid && seedKey(i.name, i.spec || '') === key)
     )));
   }
@@ -736,6 +749,7 @@ const Store = (() => {
     if (!o) return null;
     if (data.no && d.orders.some(other => other.id !== id && other.no === data.no)) throw new Error('单号已存在，不能覆盖其他单据');
     const merged = {...o,...data};
+    if (stockMovesForSource('order', id).length && JSON.stringify(merged.items) !== JSON.stringify(o.items)) throw new Error('该送货单已有库存流水，不能修改商品明细；请先冲销出库');
     if (!Array.isArray(merged.items) || merged.items.some(it => !it || typeof it.price !== 'number' || !validMoney(it.price))) {
       throw new Error('商品单价须为有效的非负金额，且最多保留两位小数');
     }
@@ -745,6 +759,7 @@ const Store = (() => {
     return o;
   }
   function deleteOrder(id) {
+    if (stockMovesForSource('order', id).length) throw new Error('该送货单已有库存流水，请先冲销相关流水再删除');
     d.orders = d.orders.filter(o => o.id !== id);
     persist();
   }
@@ -759,6 +774,161 @@ const Store = (() => {
     const j = i + dir;
     return sorted[j] || null;
   }
+
+  /* ---------- 供应商 / 进货单 ---------- */
+  function listSuppliers(keyword = '') {
+    const kw = String(keyword).trim().toLowerCase();
+    return d.suppliers.filter(s => !kw || [s.name,s.contact,s.phone].join(' ').toLowerCase().includes(kw))
+      .sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+  function getSupplier(id) { return d.suppliers.find(s => s.id === id); }
+  function upsertSupplier(data) {
+    const current = data && getSupplier(data.id);
+    const record = {...(current || {id:uid(),createdAt:Date.now()}),...data};
+    validateSnapshot({suppliers:[record]});
+    if (current) Object.assign(current,record); else d.suppliers.unshift(record);
+    persist();
+    return current || record;
+  }
+  function countSupplierPurchases(id) { return d.purchases.filter(p => p.supplier?.id === id).length; }
+  function deleteSupplier(id) {
+    d.suppliers = d.suppliers.filter(s => s.id !== id);
+    persist(); // 单据保存供应商快照，删除资料不修改历史。
+  }
+  function listPurchases(filter = {}) {
+    const kw = String(filter.keyword || '').trim().toLowerCase();
+    return d.purchases.filter(p => (!filter.from || p.date >= filter.from)
+      && (!filter.to || p.date <= filter.to) && (!filter.supplierId || p.supplier?.id === filter.supplierId)
+      && (!kw || [p.no,p.supplier?.name,p.contact,p.phone,p.deliverer].join(' ').toLowerCase().includes(kw)))
+      .sort((a,b) => a.date === b.date ? (b.createdAt || 0)-(a.createdAt || 0) : a.date < b.date ? 1 : -1);
+  }
+  function getPurchase(id) { return d.purchases.find(p => p.id === id); }
+  function addPurchase(data) {
+    const record = {id:uid(),createdAt:Date.now(),updatedAt:Date.now(),...data};
+    validateSnapshot({purchases:[record]});
+    if (d.purchases.some(p => p.id === record.id || p.no === record.no)) throw new Error('进货单标识或单号已存在');
+    d.purchases.unshift(record);
+    persist();
+    return record;
+  }
+  function updatePurchase(id,data) {
+    const current = getPurchase(id);
+    if (!current) return null;
+    const record = {...current,...data,id,updatedAt:Date.now()};
+    if (stockMovesForSource('purchase', id).length && JSON.stringify(record.items) !== JSON.stringify(current.items)) throw new Error('该进货单已有库存流水，不能修改商品明细；请先冲销入库');
+    validateSnapshot({purchases:[record]});
+    if (d.purchases.some(p => p.id !== id && p.no === record.no)) throw new Error('进货单号已存在');
+    Object.assign(current,record);
+    persist();
+    return current;
+  }
+  function deletePurchase(id) {
+    if (stockMovesForSource('purchase', id).length) throw new Error('该进货单已有库存流水，请先冲销相关流水再删除');
+    d.purchases = d.purchases.filter(p => p.id !== id); persist();
+  }
+
+  /* ---------- 轻量库存流水 ---------- */
+  function stockMovesForSource(sourceType, sourceId) {
+    return d.stockMoves.filter(move => move.sourceType === sourceType && move.sourceId === sourceId);
+  }
+  function stockMoveExists(sourceType, sourceId, type) {
+    return stockMovesForSource(sourceType, sourceId).some(move => move.type === type);
+  }
+  function stockSource(sourceType, sourceId) {
+    if (sourceType === 'purchase') return getPurchase(sourceId);
+    if (sourceType === 'order') return getOrder(sourceId);
+    return null;
+  }
+  function stockMoveRows(sourceType, sourceId, direction, date, reverseOf) {
+    const source = stockSource(sourceType, sourceId);
+    if (!source) throw new Error('关联单据不存在');
+    const type = direction === 'in' ? 'in' : direction === 'out' ? 'out' : 'reverse';
+    if (type !== 'reverse' && stockMoveExists(sourceType, sourceId, type)) throw new Error('该单据已确认' + (type === 'in' ? '入库' : '出库'));
+    if (type === 'reverse' && stockMovesForSource(sourceType, sourceId).some(m => m.type === 'reverse' && m.reverseOf === reverseOf)) throw new Error('该流水已冲销');
+    const rows = (source.items || []).map(item => {
+      const qty = Number(item?.qty);
+      if (!item || typeof item.pid !== 'string' || !getProduct(item.pid) || !Number.isFinite(qty) || qty <= 0) throw new Error('单据中存在未关联商品或无效数量，无法确认库存');
+      if ((item.unit || '') !== (getProduct(item.pid).unit || '')) throw new Error('单据单位与商品基本单位不一致，请核对后重新开单');
+      return { pid: item.pid, name: item.name, spec: item.spec || '', unit: item.unit || '', qty };
+    });
+    if (!rows.length) throw new Error('单据没有有效商品明细');
+    return rows.map(row => ({ id: uid(), date: date || todayStr(), type, sourceType, sourceId,
+      sourceNo: source.no, pid: row.pid, name: row.name, spec: row.spec, unit: row.unit,
+      qty: type === 'reverse' ? -row.qty : row.qty, reverseOf: reverseOf || null, createdAt: Date.now() }));
+  }
+  function confirmStock(sourceType, sourceId, direction, date) {
+    if (!['purchase','order'].includes(sourceType) || (sourceType === 'purchase' && direction !== 'in') || (sourceType === 'order' && direction !== 'out')) throw new Error('库存业务类型无效');
+    return transaction(() => {
+      const rows = stockMoveRows(sourceType, sourceId, direction, date);
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || dateStr(dateOf(date)) !== date)) throw new Error('库存日期无效');
+      const required = new Map();
+      rows.forEach(row => required.set(row.pid, (required.get(row.pid) || 0) + row.qty));
+      if (direction === 'out') required.forEach((qty,pid) => { if (stockOnHand(pid) + 1e-9 < qty) throw new Error('库存不足，请先确认入库或录入期初库存'); });
+      d.stockMoves.push(...rows);
+      persist();
+      return rows;
+    });
+  }
+  function reverseStockMove(moveId, date) {
+    return transaction(() => {
+      const move = d.stockMoves.find(row => row.id === moveId && (row.type === 'in' || row.type === 'out'));
+      if (!move) throw new Error('原库存流水不存在或不能冲销');
+      if (d.stockMoves.some(row => row.reverseOf === move.id)) throw new Error('该流水已冲销');
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || dateStr(dateOf(date)) !== date)) throw new Error('库存日期无效');
+      const delta = move.type === 'in' ? -move.qty : move.qty;
+      const remaining = stockOnHand(move.pid) + delta;
+      if (remaining < -1e-9) throw new Error('当前库存不足，不能冲销入库');
+      const reversal = { ...move, id: uid(), date: date || todayStr(), type: 'reverse', qty: delta,
+        reverseOf: move.id, createdAt: Date.now() };
+      d.stockMoves.push(reversal);
+      persist();
+      return reversal;
+    });
+  }
+  function adjustStock(pid, delta, note, date) {
+    const product = getProduct(pid), qty = Number(delta);
+    if (!product || !Number.isFinite(qty) || qty === 0 || !Number.isFinite(stockOnHand(pid) + qty) || stockOnHand(pid) + qty < -1e-9) throw new Error('商品或调整数量无效，且库存不能低于零');
+    if (typeof note !== 'string' || !note.trim()) throw new Error('请填写盘点/调整原因');
+    if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || dateStr(dateOf(date)) !== date)) throw new Error('库存调整日期无效');
+    return transaction(() => {
+      const row = { id: uid(), date: date || todayStr(), type: qty > 0 ? 'in' : 'out', sourceType: 'manual', sourceId: uid(), sourceNo: '手工调整', pid, name: product.name, spec: product.spec || '', unit: product.unit || '', qty: Math.abs(qty), reverseOf: null, note: note.trim(), createdAt: Date.now() };
+      d.stockMoves.push(row); persist(); return row;
+    });
+  }
+  function listStockMoves(filter = {}) {
+    return d.stockMoves.filter(move => (!filter.pid || move.pid === filter.pid)
+      && (!filter.from || move.date >= filter.from) && (!filter.to || move.date <= filter.to)
+      && (!filter.sourceType || move.sourceType === filter.sourceType))
+      .slice().sort((a,b) => a.date === b.date ? (a.createdAt || 0) - (b.createdAt || 0) : a.date < b.date ? -1 : 1);
+  }
+  function stockOnHand(pid) {
+    return listStockMoves({pid}).reduce((sum, move) => sum + (move.type === 'in' ? move.qty : move.type === 'out' ? -move.qty : move.qty), 0);
+  }
+  function stockBalances() {
+    const totals = new Map();
+    d.stockMoves.forEach(move => totals.set(move.pid, (totals.get(move.pid) || 0) + (move.type === 'in' ? move.qty : move.type === 'out' ? -move.qty : move.qty)));
+    return Array.from(totals, ([pid, qty]) => ({ product: getProduct(pid) || null, pid, qty })).sort((a,b) => String(a.product?.name || a.pid).localeCompare(String(b.product?.name || b.pid), 'zh-CN'));
+  }
+  function stockStatus(sourceType, sourceId) {
+    const moves = stockMovesForSource(sourceType, sourceId);
+    return { received: moves.some(move => move.type === 'in'), delivered: moves.some(move => move.type === 'out'), moves: moves.slice() };
+  }
+  function productStockRows() {
+    return listProducts('', { includeArchived: true }).map(product => ({ product, qty: stockOnHand(product.id) }));
+  }
+  function nextPurchaseNo(date,preview = false) {
+    const day = date || todayStr();
+    if (!validDateRange(day,day)) throw new Error('进货日期无效');
+    let seq = d.purchaseSeq[day] || 0;
+    d.purchases.forEach(p => {
+      const match = String(p.no).match(/^JH-(\d{8})-(\d{3,})$/);
+      if (match && match[1] === day.replace(/-/g,'')) seq = Math.max(seq,Number(match[2]));
+    });
+    if (!Number.isSafeInteger(seq + 1)) throw new Error('进货单序号超出可用范围');
+    if (!preview) { d.purchaseSeq[day] = seq + 1; persist(); }
+    return 'JH-' + day.replace(/-/g,'') + '-' + pad3(seq + 1);
+  }
+  function peekPurchaseNo(date) { return nextPurchaseNo(date,true); }
 
   /* ---------- 单号 ---------- */
   // Preview for the order form. Numbers are only consumed when an order is saved,
@@ -841,6 +1011,10 @@ const Store = (() => {
         customers: d.customers,
         products,
         orders: d.orders,
+        suppliers: d.suppliers,
+        purchases: d.purchases,
+        stockMoves: d.stockMoves,
+        purchaseSeq: d.purchaseSeq,
         lastPrices: d.lastPrices,
         seqMap: d.seqMap,
       },
@@ -854,7 +1028,7 @@ const Store = (() => {
     let src = obj.data;
     const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
     if (obj.version === 2) {
-      if (obj.kind !== 'portable' || !Object.keys(K).every(key => owns(src, key) && src[key] != null)
+      if (obj.kind !== 'portable' || !Object.keys(K).filter(key => !['suppliers','purchases','purchaseSeq'].includes(key)).every(key => owns(src, key) && src[key] != null)
           || !obj.catalog || !Array.isArray(obj.catalog.entries)) throw new Error('换机备份数据不完整，已取消恢复');
       validateSnapshot(src);
       const catalog = seedCatalog();
@@ -959,6 +1133,53 @@ const Store = (() => {
     textFields(src.settings || {}, Object.keys(DEFAULTS.settings).filter(k => typeof DEFAULTS.settings[k] === 'string'), '设置数据');
     namedRecords(src.customers, '客户记录');
     namedRecords(src.products, '商品记录');
+    if (src.suppliers != null && !isArr(src.suppliers)) fail('供应商数据');
+    namedRecords(src.suppliers, '供应商记录');
+    if (src.purchases != null && !isArr(src.purchases)) fail('进货单数据');
+    if (src.stockMoves != null && !isArr(src.stockMoves)) fail('库存流水');
+    if (src.purchaseSeq != null && !isObj(src.purchaseSeq)) fail('进货单序号');
+    Object.values(src.purchaseSeq || {}).forEach(seq => { if (!Number.isSafeInteger(seq) || seq < 0) fail('进货单序号'); });
+    const purchaseIds = new Set(), purchaseNos = new Set();
+    (src.purchases || []).forEach(p => {
+      const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && dateStr(dateOf(value)) === value;
+      if (!isObj(p) || typeof p.id !== 'string' || !p.id || purchaseIds.has(p.id)
+          || typeof p.no !== 'string' || !p.no || purchaseNos.has(p.no) || !validDate(p.date)
+          || !Array.isArray(p.items) || !p.items.length || !Number.isFinite(p.total) || p.total < 0) fail('进货单记录');
+      purchaseIds.add(p.id); purchaseNos.add(p.no);
+      textFields(p,['contact','phone','deliverer','operator','note'],'进货单记录');
+      if (p.supplier != null) {
+        if (!isObj(p.supplier) || typeof p.supplier.name !== 'string' || !p.supplier.name.trim()) fail('进货单供应商');
+        textFields(p.supplier,['id','phone','contact','address'],'进货单供应商');
+      }
+      ['createdAt','updatedAt'].forEach(key => { if (p[key] != null && !Number.isFinite(p[key])) fail('进货单时间'); });
+      let total = 0;
+      p.items.forEach(it => {
+        if (!isObj(it) || typeof it.name !== 'string' || !it.name.trim() || !Number.isFinite(it.qty) || it.qty <= 0
+            || typeof it.price !== 'number' || !validMoney(it.price) || !Number.isFinite(it.amount)) fail('进货单明细');
+        textFields(it,['pid','spec','unit','remark','productionDate','expiryDate'],'进货单明细');
+        if ((it.productionDate && !validDate(it.productionDate)) || (it.expiryDate && !validDate(it.expiryDate))
+            || (it.productionDate && it.expiryDate && it.expiryDate < it.productionDate)) fail('进货单生产日期或保质期');
+        const cents = amountCents(it.qty,it.price);
+        if (!Number.isSafeInteger(cents) || it.amount !== cents / 100) fail('进货单明细金额');
+        total += cents;
+      });
+      if (!Number.isSafeInteger(total) || p.total !== total / 100) fail('进货单合计金额');
+    });
+    const moveIds = new Set();
+    (src.stockMoves || []).forEach(move => {
+      const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && dateStr(dateOf(value)) === value;
+      if (!isObj(move) || typeof move.id !== 'string' || !move.id || moveIds.has(move.id)
+          || !['in','out','reverse'].includes(move.type) || !['purchase','order','manual'].includes(move.sourceType)
+          || typeof move.sourceId !== 'string' || !move.sourceId || typeof move.pid !== 'string' || !move.pid
+          || typeof move.name !== 'string' || !move.name.trim() || !Number.isFinite(move.qty) || move.qty === 0
+          || !validDate(move.date) || typeof move.sourceNo !== 'string') fail('库存流水');
+      if ((move.type === 'in' && (!['purchase','manual'].includes(move.sourceType) || move.qty <= 0))
+          || (move.type === 'out' && (!['order','manual'].includes(move.sourceType) || move.qty <= 0))
+          || (move.type === 'reverse' && (move.qty === 0 || typeof move.reverseOf !== 'string' || !move.reverseOf))) fail('库存流水');
+      moveIds.add(move.id);
+      textFields(move, ['spec','unit','reverseOf','note'], '库存流水');
+      if (move.createdAt != null && !Number.isFinite(move.createdAt)) fail('库存流水时间');
+    });
     const orderIds = new Set(),orderNos=new Set();
     (src.orders || []).forEach(o => {
       if (!isObj(o) || typeof o.id !== 'string' || !o.id || orderIds.has(o.id)
@@ -1059,6 +1280,23 @@ const Store = (() => {
     const rows = [['编号', '客户名称', '电话', '地址', '联系人', '备注']];
     listCustomers().forEach((c, i) => rows.push([i + 1, c.name, c.phone || '', c.address || '', c.contact || '', c.remark || '']));
     return toCSV(rows);
+  }
+  function purchasesSheet(filter) {
+    assertExportable();
+    const headers = ['单号','进货日期','供应商','联系人','联系电话','送货人','商品名称','规格/型号','单位','数量','单价(元)','金额(元)','生产日期','保质期至','备注'];
+    const rows = [];
+    let cents = 0;
+    listPurchases(filter).forEach(p => p.items.forEach(it => {
+      rows.push([p.no,p.date,p.supplier?.name || '',p.contact || p.supplier?.contact || '',p.phone || p.supplier?.phone || '',p.deliverer || '',
+        it.name,it.spec || '',it.unit || '',it.qty,it.price,it.amount,it.productionDate || '',it.expiryDate || '',it.remark || '']);
+      cents += Math.round(it.amount * 100);
+    }));
+    return {headers,rows,widths:[23,14,20,12,16,12,24,16,8,10,12,14,14,14,22],
+      footer:['合计','','','','','','','','','','',cents / 100,'','',''],footerMerge:[{from:0,to:10},{from:12,to:14}]};
+  }
+  function purchasesCSV(filter) {
+    const sheet = purchasesSheet(filter);
+    return tableCSV(sheet.headers,[...sheet.rows,sheet.footer]);
   }
   function productsCSV() {
     assertExportable();
@@ -1285,6 +1523,10 @@ const Store = (() => {
     listCustomers, getCustomer, upsertCustomer, deleteCustomer, countCustomerOrders,
     listProducts, getProduct, upsertProduct, assertProductBarcode, deleteProduct, restoreProduct, productHasOrders,
     listOrders, getOrder, addOrder, updateOrder, deleteOrder, orderIndex, siblingOrder,
+    listSuppliers, getSupplier, upsertSupplier, deleteSupplier, countSupplierPurchases,
+    listPurchases, getPurchase, addPurchase, updatePurchase, deletePurchase, nextPurchaseNo, peekPurchaseNo,
+    confirmStock, reverseStockMove, adjustStock, listStockMoves, stockOnHand, stockBalances, productStockRows, stockStatus,
+    purchasesSheet, purchasesCSV,
     nextOrderNo, peekOrderNo, reclaimNo,
     getLastPrice, setLastPrice,
     exportJSON, importJSON, assertExportable,

@@ -29,11 +29,10 @@ Views.orders = {
     const apply = () => {
       if(!validDateRange(st.from,st.to)){ $('[data-role="list"]',el).replaceChildren();$('[data-role="sum"]',el).textContent='日期范围无效，请修正后查询';if(options.desktop)$('[data-role="overview"]',el).replaceChildren();options.onChange?.([]);return; }
       const list = Store.listOrders({ from: st.from || undefined, to: st.to || undefined, keyword: st.kw, customerId:st.customerId });
-      const qtySum = sumQuantities(list.flatMap(o => o.items.map(i => i.qty)));
       const total = Math.round(list.reduce((a, o) => a + (o.total || 0), 0) * 100) / 100;
       $('[data-role="list"]', el).innerHTML = list.length ? list.map(o => options.desktop ? `
         <button type="button" class="fixed-order-row" data-open="${esc(o.id)}" data-order-id="${esc(o.id)}" aria-pressed="false" aria-controls="context-panel" aria-expanded="false">
-          <span><b>${esc(o.customer?.name || '未选客户')}</b><small>${esc(o.no)}</small><small>${esc(o.date)}</small></span>
+          <span><b>${esc(o.customer?.name || '未选客户')}</b><small>${esc(o.no)} · ${esc(shortDate(o.date))}</small></span>
           <strong>¥ ${fmtMoney(o.total)}</strong>
         </button>` : `
         <div class="list-item tri-strip" data-open="${o.id}">
@@ -48,13 +47,15 @@ Views.orders = {
           <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
         </div>`).join('') : `
         <div class="empty"><div class="em-t">这个时间段没有单据</div><div class="em-s">换个筛选条件，或去开一张新单</div></div>`;
-      $('[data-role="sum"]', el).innerHTML = list.length
-        ? `<span>共 ${list.length} 张</span><span>${numberHtml(qtySum, { suffix: ' 件', label: '数量合计' })}</span><span>${numberHtml(total, { money: true, prefix: '¥', label: '金额合计' })}</span>`
-        : '暂无数据';
       if(options.desktop){
         const label=ranges[st.range]?.[0]||'当前范围';
         $('[data-role="overview"]',el).innerHTML=`<div class="metric"><div class="label">${label}单据</div><div class="value" data-order-count>${list.length}<span class="unit">张</span></div></div><div class="metric money"><div class="label">${label}金额（元）</div><div class="value" data-order-amount title="¥ ${fmtMoney(total)}">${fmtMoney(total)}</div></div>`;
         $('[data-role="sum"]',el).textContent=(st.range==='all'?'全部日期':st.from===st.to?st.from:st.from+' 至 '+st.to)+' · '+list.length+' 张单据'+(st.kw||st.customerId?' · 筛选结果':'');
+      } else {
+        const qtySum = sumQuantities(list.flatMap(o => o.items.map(i => i.qty)));
+        $('[data-role="sum"]', el).innerHTML = list.length
+          ? `<span>共 ${list.length} 张</span><span>${numberHtml(qtySum, { suffix: ' 件', label: '数量合计' })}</span><span>${numberHtml(total, { money: true, prefix: '¥', label: '金额合计' })}</span>`
+          : '暂无数据';
       }
       options.onChange?.(list);
     };

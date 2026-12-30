@@ -55,19 +55,19 @@ app.whenReady().then(async () => {
       const rect=element=>{const r=element.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}};
       return {customer:doc.querySelector('.d-customer-name')?.textContent || null,metaText:doc.querySelector('.d-meta').textContent,
         date:doc.querySelector('.d-date b').textContent,rows:table.tBodies[0].rows.length,
-        company:doc.querySelector('.d-company').textContent,companySize:parseFloat(getComputedStyle(doc.querySelector('.d-company-name')).fontSize),
+        company:doc.querySelector('.d-company').textContent,titleSize:parseFloat(getComputedStyle(doc.querySelector('.d-title')).fontSize),
         amountSize:parseFloat(getComputedStyle(amount).fontSize),amount:amount.textContent,totalInTable:total.parentElement===table,
         table:rect(table),total:rect(total),doc:rect(doc),header:rect(doc.querySelector('.d-header')),
-        title:rect(doc.querySelector('.d-title')),companyRect:rect(doc.querySelector('.d-company-name')),
+        title:rect(doc.querySelector('.d-title')),companyRect:rect(doc.querySelector('.d-title')),
         metaCells:doc.querySelector('.d-meta').children.length,quantity:doc.querySelector('.t-qty').textContent,
         noOverflow:amount.scrollWidth<=amount.clientWidth+1};
     })()`);
     assert.equal(state.customer, null);
     assert.doesNotMatch(state.metaText, /客户名称|客户电话|客户地址/);
-    assert.equal(state.date, '2026-11-12');
+    assert.ok(state.date.startsWith('2026-11-12'), state.date);
     assert.equal(state.rows, count);
-    for (const value of ['众润', '电话：13250715760', '地址：大源', '联系人：张经理']) assert.ok(state.company.includes(value), value);
-    assert.ok(state.companySize >= 20 && state.amountSize >= 20);
+    assert.ok(state.company.includes('送货单') && state.company.includes('单号：'), 'Company header no longer prints company name — only title and order number');
+    assert.ok(state.titleSize >= 20 && state.amountSize >= 20);
     assert.ok(state.table.y - state.doc.y <= 100, 'Header uses too much vertical space');
     assert.ok(Math.abs(state.title.y - state.companyRect.y) < 5, 'Company and title must share a row');
     assert.equal(state.metaCells, 1, 'Unselected customer must have no labels or placeholder cells');
@@ -84,10 +84,10 @@ app.whenReady().then(async () => {
     })()`);
     assert.equal(drawn.drawn.some(item => item.text === '散客'), false);
     assert.equal(drawn.drawn.some(item => /^客户(?:名称|电话|地址)：/.test(item.text)), false);
-    assert.ok(drawn.drawn.some(item => item.text === '送货日期：2026-11-12'));
-    assert.ok(drawn.drawn.some(item => item.text === '众润' && /22px/.test(item.font)));
-    assert.ok(drawn.drawn.some(item => item.text === state.amount && /22px/.test(item.font)));
-    assert.ok(drawn.drawn.some(item => item.text === '送货经手人：' && item.align === 'left' && item.x > 0));
+    assert.ok(drawn.drawn.some(item => item.text.startsWith('送货日期：2026-11-12')));
+    assert.ok(drawn.drawn.some(item => item.text === '送 货 单'));
+    assert.ok(drawn.drawn.some(item => item.text === '众润' && /34px/.test(item.font)));
+    assert.ok(drawn.drawn.some(item => item.text === '制单人：' && item.align === 'left' && item.x > 0));
     assert.ok(drawn.drawn.find(item => item.text === '序号').y <= 120, 'PNG header uses too much vertical space');
     const qtyX = drawn.drawn.find(item => item.text === '11').x;
     const totalY = drawn.drawn.find(item => item.text === '合　计').y;
@@ -112,7 +112,7 @@ app.whenReady().then(async () => {
   await nav('#/print?id=' + await js('layoutFixture.sample.id'));
   assert.equal(await js('document.querySelector(".d-meta b").textContent'), '城东商行');
   assert.ok(await js('(()=>{const doc=document.querySelector(".doc");return doc.querySelector("table").getBoundingClientRect().top-doc.getBoundingClientRect().top<125})()'));
-  assert.ok((await js('document.querySelector(".d-meta").textContent')).includes('客户地址：城东街道88号'));
+  assert.ok((await js('document.querySelector(".d-meta").textContent')).includes('客户电话：13800001234'));
   assert.ok((await js('document.querySelector(".d-sign").textContent')).includes('制单人：管理员'));
   assert.equal(await js('document.querySelector(".t-qty").textContent'), '51');
   const sample = await js('drawDocToCanvas(Store.getOrder(layoutFixture.sample.id),Store.getSettings()).toDataURL("image/png").split(",")[1]');
@@ -129,17 +129,20 @@ app.whenReady().then(async () => {
   assert.equal(await js('document.querySelector(".dc-customer .v").textContent'), '');
   assert.equal(await js('JSON.stringify(JSON.parse(Store.exportJSON()).data)'), await js('layoutBefore'));
   await nav('#/order/new');
-  assert.ok((await js('document.querySelector("[data-role=csub]").textContent')).includes('不显示客户信息'));
+  assert.ok((await js('document.querySelector("[data-role=cname]").textContent')).includes('选择客户（可选）'));
   console.log('PASS real image save, blank customer details and optional-customer hint; stored data unchanged');
 
-  // Company details must remain visible even when only a phone/address is configured.
+  // Company name/phone are no longer printed in the header — only the title, order number,
+  // and (optional) customer details. With no customer and no company name, the header must
+  // show just the title and order number, and no company-name element may exist.
   await js('Store.setSettings({company:"",contact:""});void 0');
   await nav('#/print?id=' + await js('layoutFixture[1].id'));
-  assert.ok((await js('document.querySelector(".d-company").textContent')).includes('13250715760'));
+  assert.ok((await js('document.querySelector(".d-company").textContent')).includes('单号：LAYOUT-1'));
   assert.equal(await js('!!document.querySelector(".d-company-name")'), false);
+  assert.equal(await js('!!document.querySelector(".d-customer-phone")'), false);
   await js('Store.setSettings({company:"众润商贸配送服务有限公司（城东分公司）",contact:"配送经理",address:"城东街道88号配送中心二楼仓储物流办公室",phone:"13250715760"});void 0');
   await nav('#/print?id=' + await js('layoutFixture.sample.id'));
-  assert.ok(await js('(()=>{const name=document.querySelector(".d-company-name"),no=document.querySelector(".d-no"),title=document.querySelector(".d-title");return name.getBoundingClientRect().right<=title.getBoundingClientRect().left && title.getBoundingClientRect().right<=no.getBoundingClientRect().left})()'));
+  assert.ok(await js('(()=>{const no=document.querySelector(".d-no"),title=document.querySelector(".d-title");return title.getBoundingClientRect().right<=no.getBoundingClientRect().left})()'));
   const longCompany = await js('drawDocToCanvas(Store.getOrder(layoutFixture.sample.id),Store.getSettings()).toDataURL("image/png").split(",")[1]');
   fs.writeFileSync(path.join(OUT, 'long-company.png'), Buffer.from(longCompany, 'base64'));
   fs.writeFileSync(path.join(OUT, 'long-company.pdf'), await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true }));

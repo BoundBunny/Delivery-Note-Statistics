@@ -1,6 +1,6 @@
 {
   "name": "songhuodan-desktop",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "private": true,
   "description": "送货宝 — 独立 Electron 桌面应用",
   "main": "main.js",
@@ -19,8 +19,8 @@
     "prebuild:mac": "npm run build:desktop-assets",
     "prebuild:linux": "npm run build:desktop-assets",
     "build:win:dir": "npm run build:desktop-assets && electron-builder --win --x64 --dir",
-    "start": "electron .",
-    "dev": "electron . --dev",
+    "start": "node scripts/launch-electron.cjs .",
+    "dev": "node scripts/launch-electron.cjs . --dev",
     "build:win": "electron-builder --win --x64",
     "release:win": "electron-builder --win --x64 --publish always",
     "build:mac": "electron-builder --mac",

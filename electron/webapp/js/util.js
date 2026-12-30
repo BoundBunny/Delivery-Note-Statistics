@@ -374,10 +374,54 @@ function toast(msg, isErr) {
     el.id = 'toast';
     document.body.appendChild(el);
   }
+  el.setAttribute('role', isErr ? 'alert' : 'status');
+  el.setAttribute('aria-live', isErr ? 'assertive' : 'polite');
   el.textContent = msg;
   el.className = isErr ? 'show err' : 'show';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = ''; }, 2200);
+}
+
+/* ---------- 弹窗无障碍与键盘焦点管理（Focus Trap + Escape + 返回焦点） ---------- */
+function bindDialogA11y(mask, { onEscape, initialFocus } = {}) {
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const focusableSel = 'button:not([disabled]),[href],input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  const getFocusable = () => Array.from(mask.querySelectorAll(focusableSel)).filter(el => el.offsetParent !== null || el.getClientRects().length > 0);
+  const onKeydown = e => {
+    if (!mask.isConnected) return;
+    if (e.key === 'Escape') {
+      if (typeof onEscape === 'function') { e.preventDefault(); e.stopPropagation(); onEscape(); }
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const list = getFocusable();
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first || !mask.contains(document.activeElement)) { e.preventDefault(); last.focus(); }
+    } else if (document.activeElement === last || !mask.contains(document.activeElement)) {
+      e.preventDefault(); first.focus();
+    }
+  };
+  mask.addEventListener('keydown', onKeydown);
+  const origRemove = mask.remove.bind(mask);
+  let restored = false;
+  const restoreFocus = () => {
+    if (restored) return;
+    restored = true;
+    mask.removeEventListener('keydown', onKeydown);
+    if (opener && opener.isConnected && !document.querySelector('#modal-root .mask')) {
+      try { opener.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    }
+  };
+  mask.remove = () => { origRemove(); restoreFocus(); };
+  setTimeout(() => {
+    if (!mask.isConnected) return;
+    if (mask.contains(document.activeElement)) return;
+    const target = (typeof initialFocus === 'function' ? initialFocus() : initialFocus) || getFocusable()[0];
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  }, 20);
+  return { restoreFocus };
 }
 
 /* ---------- 确认框 ---------- */
@@ -386,17 +430,22 @@ function confirmDialog({ title, text, okText = '确定', danger = false }) {
     const root = $('#modal-root');
     const mask = document.createElement('div');
     mask.className = 'mask show';
+    const titleId = 'cb-t-' + uid();
     mask.innerHTML = `
-      <div class="confirm-box">
-        <div class="cb-t">${esc(title)}</div>
+      <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="${titleId}">
+        <div class="cb-t" id="${titleId}">${esc(title)}</div>
         ${text ? `<div class="cb-s">${esc(text)}</div>` : ''}
         <div class="cb-row">
-          <button class="btn btn-ghost" data-act="no">取消</button>
-          <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="yes">${esc(okText)}</button>
+          <button type="button" class="btn btn-ghost" data-act="no">取消</button>
+          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="yes">${esc(okText)}</button>
         </div>
       </div>`;
     root.appendChild(mask);
     const close = val => { mask.remove(); resolve(val); };
+    bindDialogA11y(mask, {
+      onEscape: () => close(false),
+      initialFocus: () => mask.querySelector(danger ? '[data-act="no"]' : '[data-act="yes"]'),
+    });
     mask.addEventListener('click', e => {
       if (e.target === mask) close(false);
       const act = e.target.closest('[data-act]');
@@ -452,11 +501,10 @@ function showClosePrompt() {
     }
     if (e.target === mask) respond({ action: 'cancel' });
   });
-  mask.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.preventDefault(); respond({ action: 'cancel' }); }
+  bindDialogA11y(mask, {
+    onEscape: () => respond({ action: 'cancel' }),
+    initialFocus: () => mask.querySelector('.cp-opt'),
   });
-  const first = mask.querySelector('.cp-opt');
-  if (first) first.focus();
 }
 window.addEventListener('dns-close-prompt', () => { try { showClosePrompt(); } catch (_) { /* ignore */ } });
 
@@ -465,13 +513,14 @@ function openSheet(html, title) {
   const root = $('#modal-root');
   const mask = document.createElement('div');
   mask.className = 'mask show';
+  const titleId = 'sheet-t-' + uid();
   mask.innerHTML = `
-    <div class="sheet">
-      <div class="sheet-grab"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
+      <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-hd">
-        <span>${esc(title || '')}</span>
-        <button class="icbtn" data-act="close">
-          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        <span id="${titleId}">${esc(title || '')}</span>
+        <button type="button" class="icbtn" data-act="close" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <div class="sheet-bd"></div>
@@ -479,8 +528,13 @@ function openSheet(html, title) {
   root.appendChild(mask);
   const bd = $('.sheet-bd', mask);
   bd.innerHTML = html;
+  const tryClose = () => {
+    if (mask.__isDirty?.()) { toast('请先保存或关闭当前填写内容', true); return; }
+    mask.remove();
+  };
+  bindDialogA11y(mask, { onEscape: tryClose });
   mask.addEventListener('click', e => {
-    if (e.target === mask) { if(mask.__isDirty?.()){toast('请先保存或关闭当前填写内容',true);return;}mask.remove(); }
+    if (e.target === mask) tryClose();
     if (e.target.closest('[data-act="close"]')) mask.remove();
   });
   return { mask, bd };

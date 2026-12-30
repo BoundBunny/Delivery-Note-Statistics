@@ -64,17 +64,22 @@ app.whenReady().then(async()=>{
     await mouse('#dispatch-body [data-order-id]');assert.equal(await js('DNSDesktop.state.selectedId'),await js('fixture.current.id'));assert.equal(await js('DNSDesktop.mode'),'orders');
     assert.ok((await js('document.querySelector("#selection-summary").textContent')).includes('FIXED-TODAY'));
     assert.equal(await js('document.querySelector("#context-panel").hidden'),false);
-    await mouse('#dispatch-body [data-order-id]');await nav('#/stats');await mouse('#dispatch-body [data-order-id]');assert.equal(await js('DNSDesktop.mode'),'stats');assert.equal(await js('document.querySelector("#context-panel").hidden'),false);await nav('#/home');
+    await mouse('#dispatch-body [data-order-id]');assert.equal(await js('DNSDesktop.state.selectionOpen'),false);
+    await nav('#/stats');assert.equal(await js('DNSDesktop.mode'),'stats');assert.equal(await js('document.querySelector(".workspace").classList.contains("statistics-expanded")'),true);
+    assert.equal(await js('document.querySelector("#context-panel").hidden'),true);assert.equal(await js('DNSDesktop.state.selectionOpen'),false);
+    await nav('#/home');
   });
   await check('record collection, selection and filters stay in fixed positions',async()=>{
-    await mouse('#desktop-app .nav-item[data-module=orders]');assert.equal(await js('DNSDesktop.mode'),'orders');assert.equal(await js('document.querySelector(".desktop-business-page").hidden'),true);
+    await nav('#/orders');assert.equal(await js('DNSDesktop.mode'),'orders');assert.equal(await js('document.querySelector(".desktop-business-page").hidden'),true);
     const list='#dispatch-collection';await js(`document.querySelector('${list} [data-range=all]').click();const kw=document.querySelector('${list} [data-role=kw]');kw.value='HISTORY';kw.dispatchEvent(new Event('input',{bubbles:true}));void 0`);await pause(250);
     assert.equal(await js(`document.querySelectorAll('${list} [data-open]').length`),1);await mouse(list+' [data-open]');
     assert.equal(await js('DNSDesktop.mode'),'orders');assert.equal(await js('document.querySelector("#context-panel").hidden'),false);assert.equal(await js('document.querySelector(".desktop-business-page").hidden'),true);
     assert.equal(await js(`document.querySelector('${list} [data-role=kw]').value`),'HISTORY');
-    await mouse('[data-action=selection-expand]');assert.equal(await js('DNSDesktop.mode'),'detail');assert.equal(await js('document.querySelector("#desktop-reader").hidden'),false);
-    await js(`document.querySelector('#view-container [data-act=edit]').click();void 0`);await pause(130);assert.equal(await js('DNSDesktop.mode'),'task');
-    await mouse('.module-window-controls [data-window-action=close]');assert.equal(await js('DNSDesktop.mode'),'detail');assert.equal(await js(`document.querySelector('${list} [data-role=kw]').value`),'HISTORY');
+    await mouse('#selection-actions [data-route^="#/order/edit"]');assert.equal(await js('DNSDesktop.mode'),'task');
+    assert.equal(await js('document.querySelector("#view-container .view").__draft.id'),await js('fixture.old.id'));
+    await mouse('.module-window-controls [data-window-action=close]');assert.equal(await js('DNSDesktop.mode'),'orders');assert.equal(await js(`document.querySelector('${list} [data-role=kw]').value`),'HISTORY');
+    await nav('#/order/view?id='+await js('fixture.old.id'));assert.equal(await js('DNSDesktop.mode'),'detail');assert.equal(await js('document.querySelector("#desktop-reader").hidden'),false);
+    await js('window.__appBack();void 0');await pause(140);assert.equal(await js('DNSDesktop.mode'),'orders');
     await screenshot('fixed-detail');
   });
   await check('statistics expands in its fixed zone; month and bill controls remain functional',async()=>{

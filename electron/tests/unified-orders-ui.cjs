@@ -39,8 +39,8 @@ app.whenReady().then(async()=>{
     window.unifiedList=document.querySelector('#dispatch-collection .view');void 0`);
   assert.equal(await js('document.querySelector("#dispatch-title").textContent'),'送货单');
   assert.equal(await js('location.hash'),'#/orders');
-  assert.deepEqual(await js('Array.from(document.querySelectorAll("#desktop-app .nav-item"),button=>button.dataset.module)'),['orders','products','customers','stats','settings']);
-  assert.equal(await js('document.querySelector(".nav-item[aria-current=page]").dataset.module'),'orders');
+  assert.deepEqual(await js('Array.from(document.querySelectorAll("#desktop-app .nav-item"),button=>button.dataset.module)'),['products','customers','suppliers','stats','settings']);
+  assert.equal(await js('document.querySelector(".nav-item[aria-current=page]")'),null);
   assert.equal(await js('!!document.querySelector("[data-module=home],[data-action=dispatch-expand],#desktop-workspace-return")'),false);
   assert.equal(await js('Object.hasOwn(DNSDesktop.state,"listExpanded")'),false);
   assert.equal(await js('document.querySelectorAll("#dispatch-panel [data-role=list]").length'),1);
@@ -70,7 +70,7 @@ app.whenReady().then(async()=>{
   assert.equal(await js('document.querySelector("#dispatch-collection [data-role=kw]").value'),'HISTORY');
   assert.equal(await js('document.querySelector("#context-panel").hidden'),false);
   await screenshot('orders-home-flyout');
-  await click('[data-action=selection-expand]');assert.equal(await js('DNSDesktop.mode'),'detail');
+  await nav('#/order/view?id='+id);assert.equal(await js('DNSDesktop.mode'),'detail');
   assert.equal(await js('document.querySelector("#desktop-reader").hidden'),false);
   assert.equal(await js('document.querySelector("#context-panel").hidden'),true);
   await js('window.__appBack();void 0');await pause(140);

@@ -22,9 +22,9 @@ app.whenReady().then(async () => {
   const key = async keyCode => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode }); await pause(60); };
   const check = async (name, action) => { try { await action(); results.push({ name, ok: true }); console.log('PASS ' + name); } catch (error) { results.push({ name, ok: false, error: error.message }); console.error('FAIL ' + name + ': ' + error.message); } };
   const source = index => '#dispatch-body [data-order-id="' + fixture.orders[index].id + '"]';
-  const geometry = () => js(`(()=>{const panel=document.querySelector('#context-panel'),row=document.querySelector('#dispatch-body .selection-source'),dispatch=document.querySelector('#dispatch-panel');if(!row||panel.hidden)return {hidden:panel.hidden};const p=panel.getBoundingClientRect(),r=row.getBoundingClientRect(),d=dispatch.getBoundingClientRect(),styles=getComputedStyle(panel);return {hidden:false,p:{left:p.left,top:p.top,right:p.right,bottom:p.bottom,width:p.width,height:p.height},r:{left:r.left,top:r.top,right:r.right,bottom:r.bottom},d:{right:d.right},anchor:parseFloat(styles.getPropertyValue('--selection-anchor-y')),link:parseFloat(styles.getPropertyValue('--selection-link-width')),width:innerWidth,height:innerHeight,pressed:row.getAttribute('aria-expanded'),animation:styles.animationName,hit:document.elementFromPoint(p.left+p.width/2,p.top+24)?.closest('#context-panel')===panel}})()`);
+  const geometry = () => js(`(()=>{const panel=document.querySelector('#context-panel'),row=document.querySelector('#dispatch-body .selection-source'),dispatch=document.querySelector('#dispatch-panel');if(!row||panel.hidden)return {hidden:panel.hidden};const p=panel.getBoundingClientRect(),r=row.getBoundingClientRect(),d=dispatch.getBoundingClientRect();return {hidden:false,p:{left:p.left,top:p.top,right:p.right,bottom:p.bottom,width:p.width,height:p.height},r:{left:r.left,top:r.top,right:r.right,bottom:r.bottom},d:{right:d.right},width:innerWidth,height:innerHeight,pressed:row.getAttribute('aria-expanded'),hit:document.elementFromPoint(p.left+p.width/2,p.top+24)?.closest('#context-panel')===panel}})()`);
   const fit = state => {
-    assert.equal(state.hidden, false); assert.ok(state.p.left > state.d.right && state.p.left - state.d.right <= 14, JSON.stringify(state));
+    assert.equal(state.hidden, false); assert.ok(state.p.left > state.d.right, JSON.stringify(state));
     assert.ok(state.p.left > state.r.right, JSON.stringify(state)); assert.ok(state.p.right <= state.width - 10, JSON.stringify(state));
     assert.ok(state.p.top >= 88 && state.p.bottom <= state.height - 10, JSON.stringify(state)); assert.equal(state.hit, true); assert.equal(state.pressed, 'true');
   };
@@ -37,19 +37,17 @@ app.whenReady().then(async () => {
     assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
     assert.equal(await js('document.querySelector("#context-panel").checkVisibility()'), false);
     assert.equal(await js('document.querySelectorAll("#dispatch-body [aria-expanded=true]").length'), 0);
-    assert.equal(await js('document.querySelector("#statistics-panel").checkVisibility()'), true);
+    assert.equal(await js('document.querySelector("#statistics-panel").checkVisibility()'), false);
     fs.writeFileSync(path.join(OUT, 'home-closed.png'), (await win.webContents.capturePage()).toPNG());
   });
-  await check('clicked row opens an adjacent sliding preview with explicit source and no route change', async () => {
+  await check('clicked row opens a docked preview with explicit source and no route change', async () => {
     const before = await js('Store.revision'), hash = await js('location.hash'); await click(source(0));
     await wait('!document.querySelector("#context-panel").hidden'); await pause(220); const state = await geometry(); fit(state);
-    assert.ok(Math.abs(state.p.top - state.r.top) <= 2, JSON.stringify(state));
-    assert.ok(Math.abs(state.p.top + state.anchor - (state.r.top + state.r.bottom) / 2) <= 3);
     assert.equal(await js('location.hash'), hash); assert.equal(await js('DNSDesktop.mode'), 'orders'); assert.equal(await js('Store.revision'), before);
     assert.ok((await js('document.querySelector("#selection-summary").textContent')).includes('PREVIEW-8'));
     assert.ok((await js('document.querySelector("#selection-summary").textContent')).includes('0.25'));
     assert.equal(await js('document.querySelector(".selection-source").getAttribute("aria-controls")'), 'context-panel');
-    assert.equal(await js('document.querySelector("#context-panel").classList.contains("selection-entering")'), true);
+    assert.equal(await js('document.querySelector("#context-panel").classList.contains("selection-docked")'), true);
     await pause(320);fs.writeFileSync(path.join(OUT, 'linked-first-row.png'), (await win.webContents.capturePage()).toPNG());
   });
   await check('another row updates the same preview while clicking the active row toggles it closed', async () => {
@@ -64,11 +62,11 @@ app.whenReady().then(async () => {
     assert.equal(await js('document.querySelector("#context-panel").hidden'), true); assert.equal(await js('document.activeElement.dataset.orderId'), fixture.orders[0].id);
     await click(source(0)); await wait('!document.querySelector("#context-panel").hidden'); await key('Escape');
     assert.equal(await js('document.querySelector("#context-panel").hidden'), true); assert.equal(await js('document.activeElement.dataset.orderId'), fixture.orders[0].id);
-    await click(source(0)); await click('#statistics-panel .fixed-pane-heading'); assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
+    await click(source(0)); await click('.nav-item[data-module=stats]'); assert.equal(await js('document.querySelector("#context-panel").hidden'), true); await nav('#/orders');
   });
-  await check('keyboard arrow opens preview and moves focus to detail action', async () => {
+  await check('keyboard arrow opens preview and moves focus to close action', async () => {
     await js(`document.querySelector(${JSON.stringify(source(2))}).focus();void 0`); await key('Right');
-    assert.equal(await js('document.querySelector("#context-panel").hidden'), false); assert.equal(await js('document.activeElement.dataset.action'), 'selection-expand');
+    assert.equal(await js('document.querySelector("#context-panel").hidden'), false); assert.equal(await js('document.activeElement.dataset.action'), 'selection-close');
     await key('Escape'); assert.equal(await js('document.activeElement.dataset.orderId'), fixture.orders[2].id);
   });
   await check('long order uses internal scroll and stays within minimum window bounds near the last rows', async () => {
@@ -81,14 +79,14 @@ app.whenReady().then(async () => {
     await js('document.querySelector("#selection-summary").scrollTop=100;void 0'); await pause(40); assert.equal(await js('document.querySelector("#context-panel").hidden'), false);
     fs.writeFileSync(path.join(OUT, 'linked-long-order-1024.png'), (await win.webContents.capturePage()).toPNG());
     await js(`document.querySelector(${JSON.stringify(source(7))}).scrollIntoView({block:'end',behavior:'instant'});void 0`);await pause(60);await click(source(7));await pause(220);
-    const shorter=await geometry();fit(shorter);assert.ok(shorter.p.height<400,JSON.stringify(shorter));
+    const shorter=await geometry();fit(shorter);assert.ok(shorter.p.height<=680-156-34,JSON.stringify(shorter));
   });
-  await check('list scrolling follows its source and closes when the source scrolls out of view', async () => {
+  await check('list scrolling stays docked while its source remains, and closes when scrolled out of view', async () => {
     await js('document.querySelector("#dispatch-body").scrollTop=0;void 0'); await pause(90);
     assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
     await click(source(0)); const before = await geometry();
     await js('document.querySelector("#dispatch-body").scrollTop=20;void 0'); await pause(90); fit(await geometry());
-    const after = await geometry(); assert.ok(after.p.top <= before.p.top);
+    const after = await geometry(); assert.ok(Math.abs(after.p.top - before.p.top) <= 2, JSON.stringify({ before, after }));
     await js('document.querySelector("#dispatch-body").scrollTop=10000;void 0'); await pause(90); assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
   });
   await check('range changes and navigation hide previews while keeping the chosen record identity', async () => {
@@ -98,16 +96,20 @@ app.whenReady().then(async () => {
     await click(source(0)); await click('.nav-item[data-module=products]'); assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
     await js('DNSDesktop.restoreWorkspace();void 0'); await pause(100); assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
   });
-  await check('statistics can show a row-attached preview without switching to the full-detail route', async () => {
-    win.setContentSize(1440, 1000); await pause(100); await nav('#/stats'); await click(source(1)); await pause(240);
-    assert.equal(await js('DNSDesktop.mode'), 'stats'); assert.equal(await js('location.hash'), '#/stats'); fit(await geometry());
-    await click('[data-action=selection-close]'); await nav('#/home');
+  await check('statistics expands full-width with no docked row preview', async () => {
+    win.setContentSize(1440, 1000); await pause(100); await nav('#/stats');
+    assert.equal(await js('DNSDesktop.mode'), 'stats'); assert.equal(await js('location.hash'), '#/stats');
+    assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
+    assert.equal(await js('document.querySelector(".workspace").classList.contains("statistics-expanded")'), true);
+    const right = await js('document.querySelector("#statistics-panel").getBoundingClientRect().right');
+    assert.ok(right > 1000, JSON.stringify({ right }));
+    await nav('#/home');
   });
   await check('detail, edit, copy and print remain available and original orders remain intact', async () => {
-    await click(source(0)); await click('[data-action=selection-expand]'); await wait('DNSDesktop.mode==="detail"');
+    await click(source(0)); await nav('#/order/view?id=' + fixture.orders[0].id); await wait('DNSDesktop.mode==="detail"');
     assert.equal(await js('document.querySelector("#desktop-reader").hidden'), false);assert.equal(await js('document.querySelector("#context-panel").hidden'), true);
     assert.equal(await js('!!document.querySelector("#selection-view")'),false);
-    await key('Escape');await wait('DNSDesktop.mode==="orders"');assert.equal(await js('document.querySelector("#context-panel").hidden'),false);
+    await js('window.__appBack();void 0'); await pause(140); await wait('DNSDesktop.mode==="orders"'); assert.equal(await js('document.querySelector("#context-panel").hidden'), false);
     await click('#selection-actions [data-route^="#/order/edit"]'); await wait('DNSDesktop.mode==="task"');
     assert.equal(await js('document.querySelector("#view-container .view").__draft.id'), fixture.orders[0].id);
     await click('.module-window-controls [data-window-action=close]'); await wait('DNSDesktop.mode==="orders"'); assert.equal(await js('document.querySelector("#context-panel").hidden'), false);
@@ -133,14 +135,15 @@ app.whenReady().then(async () => {
       assert.equal(await js('document.querySelector("#context-panel").checkVisibility()'), false);
     }
     win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-    await click(source(1)); assert.equal((await geometry()).animation, 'none'); await click('[data-action=selection-close]');
+    await click(source(1)); await pause(220); fit(await geometry()); await click('[data-action=selection-close]');
     await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[]});win.webContents.debugger.detach();
   });
   await check('preview works over the live warehouse scene and blocks scene clicks underneath', async () => {
-    win.setContentSize(1440,900);await pause(100);await js('DNSDesktop.setSceneEnabled(true);void 0');await wait('!!DNSDesktop.scene');await pause(200);
-    await click(source(1));await pause(550);fit(await geometry());
+    win.setContentSize(1440,900);await pause(100);await click('#dispatch-collection [data-range=all]');await pause(120);await js('DNSDesktop.setSceneEnabled(true);void 0');await wait('!!DNSDesktop.scene');await pause(200);
+    await click(source(1));await pause(550);const live=await geometry();assert.equal(live.hidden,false,JSON.stringify(live));assert.ok(live.p.left>live.d.right,JSON.stringify(live));
     const hash=await js('location.hash');
     await click('#context-panel .fixed-pane-heading');assert.equal(await js('location.hash'),hash);assert.equal(await js('document.querySelector("#context-panel").hidden'),false);
+    const shield=await js('(()=>{const panel=document.querySelector("#context-panel"),p=panel.getBoundingClientRect(),hit=document.elementFromPoint(p.left+20,p.top+120);return {hit:hit?.tagName,cls:hit?.className,inside:!!hit?.closest("#context-panel"),box:{left:p.left,top:p.top,width:p.width,height:p.height},panelDisplay:getComputedStyle(panel).display,panelHidden:panel.hidden}})()');if(!shield.inside)throw new Error('Panel hit test: '+JSON.stringify(shield));
     fs.writeFileSync(path.join(OUT,'linked-live-scene.png'),(await win.webContents.capturePage()).toPNG());
     await click('[data-action=selection-close]');await js('DNSDesktop.setSceneEnabled(false);void 0');
   });

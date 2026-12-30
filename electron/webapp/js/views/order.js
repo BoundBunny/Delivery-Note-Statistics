@@ -93,7 +93,7 @@ Views.order = {
     el.className = 'view active order-editor-view';
     el.innerHTML = `
       <div class="topbar">
-        <button class="icbtn" data-act="back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button type="button" class="icbtn" data-act="back" aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
         <h1>${draft.id ? '编辑送货单' : '开送货单'}</h1>
       </div>
       <div class="pad">
@@ -126,20 +126,25 @@ Views.order = {
         </div>
         <div class="order-items-grid" data-role="items"></div>
 
-        <div class="section-title">整单备注 <span class="st-hint">选填，详情与打印时展示</span></div>
-        <div class="om-card om-note">
-          <textarea data-f="note" rows="2" placeholder="如：放门口冰柜、次月5号结款（选填）">${esc(draft.note || '')}</textarea>
+        <div class="order-editor-note">
+          <div class="section-title">整单备注 <span class="st-hint">选填，详情与打印时展示</span></div>
+          <div class="om-card om-note">
+            <textarea data-f="note" rows="2" aria-label="整单备注（选填，详情与打印时展示）" placeholder="如：放门口冰柜、次月5号结款（选填）">${esc(draft.note || '')}</textarea>
+          </div>
         </div>
 
-        <div class="order-sum">
-          <span>共 <b data-role="qtySum">0</b> 件</span>
-          <span>合计：</span><span class="sum-money" data-role="total">¥0.00</span>
-        </div>
-        <div style="text-align:right;font-size:12px;color:var(--muted);padding:4px 2px 2px" data-role="upper"></div>
-
-        <div class="btn-row" style="padding:14px 0 4px">
-          <button class="btn btn-ghost" data-act="back">取消</button>
-          <button class="btn btn-primary" data-act="save">保存单据</button>
+        <div class="order-editor-footer" role="region" aria-label="单据结算与保存">
+          <div class="order-editor-summary" role="status" aria-live="polite" aria-atomic="true" aria-label="单据合计">
+            <div class="order-sum">
+              <span>共 <b data-role="qtySum">0</b> 件</span>
+              <span>合计：</span><span class="sum-money" data-role="total">¥0.00</span>
+            </div>
+            <div class="order-editor-upper" data-role="upper"></div>
+          </div>
+          <div class="btn-row order-editor-actions" role="group" aria-label="单据操作">
+            <button type="button" class="btn btn-ghost" data-act="back">取消</button>
+            <button type="button" class="btn btn-primary" data-act="save" aria-label="保存单据">保存单据</button>
+          </div>
         </div>
       </div>`;
 
@@ -154,12 +159,12 @@ Views.order = {
     /* ----- 货品明细：卡片网格 + 「圆形 +」弹窗录入 ----- */
     const itemsBox = $('[data-role="items"]', el);
     const GRADS = [
-      'linear-gradient(135deg,#EEF2FF,#C7D2FE)',
-      'linear-gradient(135deg,#F5F3FF,#DDD6FE)',
-      'linear-gradient(135deg,#ECFDF5,#A7F3D0)',
-      'linear-gradient(135deg,#FFF7ED,#FED7AA)',
-      'linear-gradient(135deg,#F0F9FF,#BAE6FD)',
-      'linear-gradient(135deg,#FDF2F8,#FBCFE8)'
+      'linear-gradient(135deg,#ffffff,#eef2f7)',
+      'linear-gradient(135deg,#ffffff,#e9eff5)',
+      'linear-gradient(135deg,#ffffff,#f1f5f9)',
+      'linear-gradient(135deg,#ffffff,#eef4f6)',
+      'linear-gradient(135deg,#ffffff,#edf1f5)',
+      'linear-gradient(135deg,#ffffff,#f2f6f9)'
     ];
     const TRASH = '<path d="M3 6h18"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"/><path d="M18.5 6l-1 13.2A1.8 1.8 0 0 1 15.7 21H8.3a1.8 1.8 0 0 1-1.8-1.8L5.5 6"/><path d="M10 10.5v6M14 10.5v6"/>';
     const itemGrad = name => { let h = 0; String(name || '').split('').forEach(ch => { h = (h * 31 + ch.codePointAt(0)) >>> 0; }); return GRADS[h % GRADS.length]; };
@@ -198,11 +203,11 @@ Views.order = {
               <div class="pm-price">¥${fmtMoney(it.amount)}</div>
               <div class="pm-meta">${esc(meta)}</div>
             </div>
-            <button type="button" class="pm-del" data-act="del-item" data-idx="${i}" aria-label="删除该货品" title="删除"><svg viewBox="0 0 24 24" aria-hidden="true">${TRASH}</svg></button>
+            <button type="button" class="pm-del" data-act="del-item" data-idx="${i}" aria-label="删除货品 ${esc(it.name || '')}" title="删除"><svg viewBox="0 0 24 24" aria-hidden="true">${TRASH}</svg></button>
           </div>
           <div class="oi-stepper" data-stepper="${i}">
             <button type="button" class="oi-step-btn" data-act="qty-dec" data-idx="${i}" aria-label="减少数量" title="减少 1"${decDisabled}>−</button>
-            <input class="oi-qty-input" type="number" min="0" step="any" inputmode="decimal" data-act="qty-input" data-idx="${i}" value="${esc(it.qty)}" aria-label="数量">
+            <input class="oi-qty-input" type="number" min="0" step="any" inputmode="decimal" data-act="qty-input" data-idx="${i}" value="${esc(it.qty)}" aria-label="${esc(it.name || '货品')}数量">
             <button type="button" class="oi-step-btn" data-act="qty-inc" data-idx="${i}" aria-label="增加数量" title="增加 1">+</button>
           </div>
         </div>`;
@@ -301,6 +306,26 @@ Views.order = {
       const pickPager = mask.querySelector('[data-role="pick-pager"]');
       const val = role => (mask.querySelector('[data-role="' + role + '"]') || {}).value || '';
       const setVal = (role, v) => { const e = mask.querySelector('[data-role="' + role + '"]'); if (e) e.value = (v == null ? '' : v); };
+      const clearFieldErr = role => {
+        const inp = mask.querySelector('[data-role="' + role + '"]');
+        if (!inp) return;
+        inp.classList.remove('is-invalid');
+        inp.removeAttribute('aria-invalid');
+        const err = inp.closest('.field')?.querySelector('.field-err');
+        if (err) err.remove();
+      };
+      const setFieldErr = (role, msg) => {
+        const inp = mask.querySelector('[data-role="' + role + '"]');
+        if (!inp) return;
+        clearFieldErr(role);
+        inp.classList.add('is-invalid');
+        inp.setAttribute('aria-invalid', 'true');
+        const p = document.createElement('div');
+        p.className = 'field-err';
+        p.setAttribute('role', 'alert');
+        p.textContent = msg;
+        inp.closest('.field')?.appendChild(p);
+      };
       const updAmt = () => {
         const q = parseFloat(val('qty')) || 0, p = parseFloat(val('price')) || 0;
         mask.querySelector('[data-role="amt"]').textContent = '¥' + fmtMoney(lineAmount(q, p));
@@ -343,9 +368,16 @@ Views.order = {
         }
       };
       mask.addEventListener('input', e => {
+        if (e.target.dataset?.role) clearFieldErr(e.target.dataset.role);
         if (e.target.matches('[data-role="qty"],[data-role="price"]')) updAmt();
         if (e.target.matches('[data-role="name"]')) { pickedPid = null; pickPage = 0; renderPicker(); }
         if (e.target.matches('[data-role="spec"]')) { pickedPid = null; renderPicker(); }
+      });
+      mask.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          mask.querySelector('[data-act="ok"]')?.click();
+        }
       });
       mask.addEventListener('click', e => {
         if (e.target === mask) { if(mask.__isDirty?.()){toast('请先确认或取消货品修改',true);return;}mask.remove(); return; }
@@ -373,13 +405,28 @@ Views.order = {
         if (a.dataset.act === 'cancel') { mask.remove(); return; }
         if (a.dataset.act === 'ok') {
           if (confirmed || !mask.isConnected) return;
+          ['name', 'qty', 'price'].forEach(clearFieldErr);
           const name = val('name').trim();
-          if (!name) { toast('请填写产品名称', true); return; }
           const qty = val('qty').trim(), price = val('price').trim();
-          if (!qty || !Number.isFinite(Number(qty)) || Number(qty) <= 0
-              || !isValidMoney(price)
-              || !Number.isSafeInteger(amountCents(qty, price))) {
-            toast('请填写大于 0 的有效数量和非负单价（最多两位小数），金额不能超出可计算范围', true);
+          let firstBad = null;
+          if (!name) {
+            setFieldErr('name', '请填写产品名称');
+            firstBad = firstBad || 'name';
+          }
+          if (!qty || !Number.isFinite(Number(qty)) || Number(qty) <= 0) {
+            setFieldErr('qty', '数量须大于 0');
+            firstBad = firstBad || 'qty';
+          }
+          if (!isValidMoney(price)) {
+            setFieldErr('price', '单价须为非负数，最多两位小数');
+            firstBad = firstBad || 'price';
+          } else if (!firstBad && !Number.isSafeInteger(amountCents(qty, price))) {
+            setFieldErr('qty', '金额超出可计算范围');
+            firstBad = firstBad || 'qty';
+          }
+          if (firstBad) {
+            toast(firstBad === 'name' ? '请填写产品名称' : '请填写大于 0 的有效数量和非负单价（最多两位小数），金额不能超出可计算范围', true);
+            mask.querySelector('[data-role="' + firstBad + '"]')?.focus();
             return;
           }
           const payload = {
@@ -414,7 +461,10 @@ Views.order = {
       renderPicker();
       const fieldSnapshot=()=>JSON.stringify(Array.from(mask.querySelectorAll('input')).map(input=>input.value));
       const baseline=fieldSnapshot();mask.__isDirty=()=>fieldSnapshot()!==baseline;
-      setTimeout(() => { const n = mask.querySelector('[data-role="name"]'); if (n) n.focus(); }, 30);
+      bindDialogA11y(mask, {
+        onEscape: () => { if (mask.__isDirty?.()) { toast('请先确认或取消货品修改', true); return; } mask.remove(); },
+        initialFocus: () => mask.querySelector('[data-role="name"]'),
+      });
     }
 
     function openBatchPicker() {
@@ -614,9 +664,26 @@ Views.order = {
       });
 
       mask.__isDirty = () => selected.size > 0;
+      mask.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && selected.size > 0) {
+          e.preventDefault();
+          confirmBtn.click();
+          return;
+        }
+        if ((e.key === ' ' || e.key === 'Enter') && e.target.classList?.contains('batch-item')) {
+          e.preventDefault();
+          e.target.click();
+        }
+      });
+      bindDialogA11y(mask, {
+        onEscape: () => {
+          if (selected.size > 0) { toast('已勾选商品，请点击「加入本单」或「取消」', true); return; }
+          mask.remove();
+        },
+        initialFocus: () => mask.querySelector('[data-role="batch-kw"]'),
+      });
       renderList();
       updateSummary();
-      setTimeout(() => mask.querySelector('[data-role="batch-kw"]')?.focus(), 30);
     }
     renderItems();
 
@@ -903,9 +970,9 @@ Views.order = {
 
     el.innerHTML = `
       <div class="topbar">
-        <button class="icbtn" data-act="back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button type="button" class="icbtn" data-act="back" aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
         <h1>单据详情</h1>
-        <button class="icbtn" data-act="print"><svg viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg></button>
+        <button type="button" class="icbtn" data-act="print" aria-label="打印预览"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg></button>
       </div>
       <div class="pad">
         <div class="hint document-scroll-hint">左右滑动查看完整单据</div>

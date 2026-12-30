@@ -14,6 +14,8 @@
 process.on('uncaughtException', (err) => {
   const code = err && err.code;
   if (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED' || code === 'ERR_STREAM_WRITE_AFTER_END') {
+    // 退出前尽量把最新数据刷进目录外备份，避免跳过 before-quit 钩子导致备份落后
+    try { if (dataStore) dataStore.flushBackup(); } catch (_) { /* ignore */ }
     try { process.exit(0); } catch (_) {}
     return;
   }
@@ -29,6 +31,17 @@ const { createDataStore } = require('./lib/data-store.js');
 const { buildBackupArchive, prepareBackupImport, removeImportFolder } = require('./lib/backup-archive.js');
 const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+
+function devLog(...parts) {
+  if (!process.env.DNS_DEV_LOG_FILE) return;
+  try { fs.appendFileSync(process.env.DNS_DEV_LOG_FILE, parts.join(' ') + '\r\n', 'utf8'); }
+  catch (_) { /* diagnostic log is best effort */ }
+}
+function devWinLog(action, details = {}) {
+  if (!process.env.DNS_DEV_LOG_FILE) return;
+  try { fs.appendFileSync(process.env.DNS_DEV_LOG_FILE, JSON.stringify({ at: new Date().toISOString(), action, ...details }) + '\r\n', 'utf8'); }
+  catch (_) { /* diagnostic log is best effort */ }
+}
 
 // 开发与 app.asar 内使用相同目录关系；保留业务存储键和 Electron 应用名。
 const WEB_ROOT = path.join(__dirname, 'webapp');
@@ -244,12 +257,20 @@ function seedBackupFromLegacy() {
 }
 function getDataStore() {
   if (!dataStore) {
+    devLog('store resolving paths');
+    const resolvedDataDir = dataDir();
+    const resolvedBackupDir = backupDir();
+    devLog('store paths', resolvedDataDir, resolvedBackupDir);
     dataStore = createDataStore({
-      dataDir: dataDir(),
-      backupDir: backupDir(),
-      imageDirs: imageDirsToBackup(),
+      dataDir: resolvedDataDir,
+      backupDir: resolvedBackupDir,
+      imageDirs: [defaultImageDir()],
     });
+    devLog('store created');
     dataStore.load();
+    devLog('store loaded');
+    try { dataStore.setImageDirs(imageDirsToBackup()); } catch (_) { /* default image directory stays active */ }
+    devLog('store image dirs set');
   }
   return dataStore;
 }
@@ -257,13 +278,9 @@ function getDataStore() {
 function imageDirsToBackup() {
   const dirs = [defaultImageDir()];
   try {
-    const raw = fs.existsSync(path.join(dataDir(), 'sd_v1_settings.json'))
-      ? fs.readFileSync(path.join(dataDir(), 'sd_v1_settings.json'), 'utf8')
-      : null;
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.imageDir) dirs.push(path.resolve(parsed.imageDir));
-    }
+    const raw = getDataStore().get('sd_v1_settings');
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && parsed.imageDir) dirs.push(path.resolve(parsed.imageDir));
   } catch (_) { /* ignore */ }
   return dirs;
 }
@@ -484,8 +501,16 @@ function saveWindowState(win) {
 
 /* ---------- 主窗口 ---------- */
 function createWindow() {
+  devLog('createWindow start');
   const saved = loadWindowState();
   const area = screen.getPrimaryDisplay().workAreaSize;
+  // 系统标题栏融入应用背景板：Windows 隐藏标题栏，右上角三键改用界面内自绘圆形按钮
+  // （原生窗控样式无法定制）；macOS 用 hiddenInset 保留交通灯；Linux 保持系统边框。
+  const titlebar = process.platform === 'win32'
+    ? { frame: false }
+    : process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' }
+      : {};
   mainWindow = new BrowserWindow({
     width: saved ? saved.width : Math.min(1440, area.width),
     height: saved ? saved.height : Math.min(960, area.height),
@@ -498,6 +523,7 @@ function createWindow() {
     backgroundColor: '#F7F7FA',
     show: false,
     autoHideMenuBar: true,
+    ...titlebar,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -509,6 +535,37 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => devLog('window ready-to-show'));
+  // 自绘窗控（圆形按钮）走这三条 IPC；关闭走 mainWindow.close()，
+  // 与右上角关闭偏好（询问/托盘）保持同一条链路。
+  // 用 once 注册去重：窗口重建（刷新/重启）时不会叠加多个监听。
+  ipcMain.removeHandler('sd:win:minimize');
+  ipcMain.removeHandler('sd:win:maximize');
+  ipcMain.removeHandler('sd:win:close');
+  const controlWindow = (event, action) => {
+    const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    if (!win || win.isDestroyed()) { devWinLog('control-no-window', { action }); return false; }
+    devWinLog('control-received', { action, id: win.id, visible: win.isVisible(), minimized: win.isMinimized(), maximized: win.isMaximized() });
+    if (action === 'minimize') {
+      if (win.isMinimized()) win.restore(); else win.minimize();
+    } else if (action === 'maximize') {
+      if (win.isMaximized()) win.unmaximize(); else win.maximize();
+    } else if (action === 'close') win.close();
+    devWinLog('control-applied', { action, id: win.id, visible: win.isVisible(), minimized: win.isMinimized(), maximized: win.isMaximized() });
+    return true;
+  };
+  ipcMain.handle('sd:win:minimize', event => controlWindow(event, 'minimize'));
+  ipcMain.handle('sd:win:maximize', event => controlWindow(event, 'maximize'));
+  ipcMain.handle('sd:win:close', event => controlWindow(event, 'close'));
+  const sendWinState = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sd:winState', {
+      maximized: mainWindow.isMaximized(), minimized: mainWindow.isMinimized()
+    });
+  };
+  mainWindow.on('maximize', sendWinState);
+  mainWindow.on('unmaximize', sendWinState);
+  mainWindow.on('minimize', sendWinState);
+  mainWindow.on('restore', sendWinState);
   mainWindow.on('close', (event) => {
     if (mainWindow) saveWindowState(mainWindow);
     if (isQuitting || SMOKE) return;               // 真正退出 / 冒烟自检：直接放行
@@ -545,6 +602,7 @@ function createWindow() {
 
   const win = mainWindow;
   win.loadFile(INDEX_HTML).then(() => {
+    devLog('page loaded');
     // A paused, lazily loaded WebGL canvas must not gate initial visibility.
     if (!win.isDestroyed() && !win.isVisible()) win.show();
   }).catch(error => console.error('页面加载失败', error));
@@ -1088,7 +1146,7 @@ async function runSmokeTest(win) {
     checks.push(['数据可写入安装目录', report && report.storageRoundTrip === true]);
     checks.push(['首页已渲染', report && (report.desktopReady ? report.desktopMetrics === 4 : report.viewChildren >= 1)]);
     checks.push(['桌面场景工作台已就绪', report && report.desktopReady === true]);
-    checks.push(['导航已就绪', report && (report.desktopReady ? report.desktopNav === 5 : report.tabbar === 5)]);
+    checks.push(['导航已就绪', report && (report.desktopReady ? report.desktopNav === 4 : report.tabbar === 5)]);
     // 用一个真实导出验证 xlsx + 保存链路（不弹窗，只测生成）
     const gen = await win.webContents.executeJavaScript(`(function(){
       try { const b = Xlsx.build([{name:'t',title:'t',headers:['a'],rows:[[1]]}]); return b && b.length > 0; }
@@ -1235,13 +1293,16 @@ ipcMain.handle('sd:installUpdate', async () => {
 
 /* ---------- 生命周期 ---------- */
 app.whenReady().then(() => {
+  devLog('app ready');
   if (!ownsProfile) return;
   // Windows 任务栏图标/分组使用应用自身标识，避免显示 Electron 默认图标
   if (process.platform === 'win32') app.setAppUserModelId('com.songhuodan.desktop');
   initStorage();
+  devLog('storage ready');
   registerImageProtocol();
   buildMenu();
   createWindow();
+  devLog('window created');
   if (UPDATER_ENABLED) {
     // 启动后稍等界面就绪再静默检查，不阻塞老板开单。
     setTimeout(() => { try { getUpdater()?.checkForUpdates().catch(() => {}); } catch (_) { /* ignore */ } }, 6000);

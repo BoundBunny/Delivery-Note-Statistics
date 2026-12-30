@@ -91,7 +91,7 @@ window.createDNSWorkspaceScene = function (options) {
   for (let z = 0; z < 28; z += 2) { floorCtx.beginPath(); floorCtx.moveTo(0, z * scaleZ); floorCtx.lineTo(2048, z * scaleZ); floorCtx.stroke(); }
   floorCtx.fillStyle = '#f4f6f7'; floorCtx.fillRect(1 * scaleX, 2 * scaleZ, 13 * scaleX, 12 * scaleZ);
   floorCtx.fillStyle = '#f2f3ef'; floorCtx.fillRect(18 * scaleX, 2 * scaleZ, 16 * scaleX, 13 * scaleZ);
-  floorCtx.strokeStyle = '#d3ae63'; floorCtx.lineWidth = 5;
+  floorCtx.strokeStyle = '#c7d2da'; floorCtx.lineWidth = 5;
   floorCtx.strokeRect(18 * scaleX, 2 * scaleZ, 16 * scaleX, 13 * scaleZ);
   floorCtx.setLineDash([18, 13]); floorCtx.strokeStyle = '#f8fafb'; floorCtx.lineWidth = 6;
   floorCtx.beginPath(); floorCtx.moveTo(0, 17 * scaleZ); floorCtx.lineTo(2048, 17 * scaleZ); floorCtx.stroke();
@@ -164,8 +164,8 @@ window.createDNSWorkspaceScene = function (options) {
 
   const categoryPositions = {};
   const categories = [
-    ['snack','休闲零食','#d6a04b'], ['drink','酒水饮料','#7599b2'], ['candy','糖果巧克力','#bd8b97'],
-    ['grain','粮油副食','#8ba791'], ['daily','日用百货','#9b9eb7'], ['tobacco','香烟烟草','#a392ab'],
+    ['snack','休闲零食','#b3bdc7'], ['drink','酒水饮料','#a5b1bd'], ['candy','糖果巧克力','#b7c1ca'],
+    ['grain','粮油副食','#9dabb8'], ['daily','日用百货','#aab5c1'], ['tobacco','香烟烟草','#b0bac4'],
   ];
   categories.forEach(([category, label, accent], i) => {
     const row = Math.floor(i / 3), column = i % 3, x = 20.1 + column * 4.8, z = 2.7 + row * 6.1;
@@ -211,7 +211,7 @@ window.createDNSWorkspaceScene = function (options) {
       const hub = cylinder(.24, .38, '#a5b1bb', side * 1.54, .49, z, truck, 16); hub.rotation.z = Math.PI / 2;
     }
   }
-  const truckSign = textPlane('送货宝', '#c79642', '#f4f6f8', 2.25, .95, 230); truckSign.rotation.y = Math.PI / 2; truckSign.position.set(1.59, 2.62, -.7); truck.add(truckSign);
+  const truckSign = textPlane('送货宝', '#8ba0b2', '#f4f6f8', 2.25, .95, 230); truckSign.rotation.y = Math.PI / 2; truckSign.position.set(1.59, 2.62, -.7); truck.add(truckSign);
   const truckSub = textPlane('送货有单 · 统计有数', '#8a9cab', null, 3.4, .35, 62); truckSub.rotation.y = Math.PI / 2; truckSub.position.set(1.6, 2.03, -.7); truck.add(truckSub);
   box(2.7, 2.32, .025, '#dfe7ed', 0, 2, -3.72, truck);
   box(.025, 2.25, .05, '#b8c6d1', 0, 2, -3.74, truck);
@@ -284,7 +284,7 @@ window.createDNSWorkspaceScene = function (options) {
   const accounting=targetGroup('stats');accounting.position.set(22.5,0,23.2);
   box(4.5,.18,2.9,'#e3e9ed',0,.09,0,accounting);
   const accountBars=[];
-  [-1.25,0,1.25].forEach((x,i)=>{const bar=box(.8,1,.8,['#d6a044','#7d96ad','#a8b6c4'][i],x,.65,0,accounting);accountBars.push(bar);});
+  [-1.25,0,1.25].forEach((x,i)=>{const bar=box(.8,1,.8,['#b3c2cf','#a5b4c2','#c2cdd8'][i],x,.65,0,accounting);accountBars.push(bar);});
   const accountSign=textPlane('统计 / 对账','#718497','#f6f8f9',3.1,.38,85);accountSign.position.set(0,.36,1.48);accounting.add(accountSign);
   const settingsDesk=targetGroup('settings');settingsDesk.position.set(23.5,0,17.4);
   box(2.7,.14,1.4,'#d2bd9d',0,1.25,0,settingsDesk);
@@ -300,7 +300,7 @@ window.createDNSWorkspaceScene = function (options) {
   box(4.95, .18, 3.75, '#d9dcd8', 0, 3.3, 0, customer);
   box(4.6, .68, .12, colors.navyDark, 0, 2.85, 1.86, customer);
   const shopSign = textPlane('客户交付', '#f8f5ec', colors.navyDark, 3, .48, 92); shopSign.position.set(0, 2.86, 1.94); customer.add(shopSign);
-  for (let i = 0; i < 7; i++) box(.69, .08, 1.25, i % 2 ? '#faf8ed' : colors.gold, -2.05 + i * .69, 2.46, 2, customer).rotation.x = .12;
+  for (let i = 0; i < 7; i++) box(.69, .08, 1.25, i % 2 ? '#f4f6f8' : '#cdd6de', -2.05 + i * .69, 2.46, 2, customer).rotation.x = .12;
   box(1.5, 2.2, .1, '#8faabb', 1.25, 1.2, 1.84, customer);
   box(1.8, 1.15, .1, '#b0c9d6', -1.15, 1.6, 1.84, customer);
   box(.06, 2.15, .15, '#e6ecee', 1.25, 1.2, 1.92, customer);
@@ -320,8 +320,8 @@ window.createDNSWorkspaceScene = function (options) {
       const c = focusOutline.children.pop(); c.parent = null;
     }
     for (const xx of [-1, 1]) for (const zz of [-1, 1]) {
-      box(.07, .035, .9, '#dca747', xx * w / 2, .11, zz * (d / 2 - .45), focusOutline);
-      box(.9, .035, .07, '#dca747', xx * (w / 2 - .45), .11, zz * d / 2, focusOutline);
+      box(.07, .035, .9, '#a9bccb', xx * w / 2, .11, zz * (d / 2 - .45), focusOutline);
+      box(.9, .035, .07, '#a9bccb', xx * (w / 2 - .45), .11, zz * d / 2, focusOutline);
     }
   }
   selectionRect(4, 9.1); focusOutline.position.set(9, 0, 10.6);

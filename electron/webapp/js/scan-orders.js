@@ -4,6 +4,7 @@ window.ScanOrders = (() => {
   const PREFS = 'sd_v1_scanner_preferences_v2';
   let model, storage, prefs = { enabled: true, mode: 'auto' }, started = false, timer, view, confirmation, settingsMask;
   let countdownPaused = false, remainingAtClose = null;
+  let lastReceipt = '';
   let buffer = '', lastKey = 0, lastScanEnd = 0, framed = false, previousPaused = false, inerted = [], unsubscribe, simulationIndex = 0;
   const SIMULATION_CODES = ['6901028075763', '6901028075770', '6901028118170', '6901028075015'];
   const editable = target => !!target?.closest('input,textarea,select,[contenteditable="true"]');
@@ -46,6 +47,8 @@ window.ScanOrders = (() => {
     if (result) {
       feedback(result.accepted);
       const label = result.queued ? '已暂存扫码，等待选择归属' : result.accepted ? '已记入本单' : '已保留扫码，请处理商品资料';
+      lastReceipt = label + '：' + code;
+      if (view?.isConnected) paintReceipt();
       toast(label + '：' + code, !result.accepted && !result.queued);
     }
     if (!view?.isConnected) open();
@@ -347,6 +350,19 @@ window.ScanOrders = (() => {
     view.innerHTML = `<div class="pad scan-order-content"><div class="scan-heading${d ? '' : ' scan-heading--actions'}">${customerBar}<button type="button" class="btn btn-ghost btn-sm" data-scan-action="settings">扫码设置</button></div>${window.__DNS_DEV ? '<div class="scan-debug-row"><button type="button" class="scan-debug-scan" data-scan-action="simulate-scan">模拟扫码（调试）</button></div>' : ''}${model.error ? `<div class="scan-error-box" role="alert"><p>${esc(model.error)}</p><button class="btn btn-ghost" data-scan-action="retry" ${model.damaged ? 'disabled' : ''}>重试写入 / 恢复状态</button><button class="btn btn-ghost" data-scan-action="export">导出当前草稿</button></div>` : ''}<label class="scan-entry">扫描商品条码<input data-scan-input autocomplete="off" spellcheck="false" placeholder="对准扫码枪扫描，或输入条码后按回车" ${prefs.enabled && !model.damaged ? '' : 'disabled'}></label><div class="scan-live-status" data-scan-countdown role="status"></div>${d ? `${current().queued.length ? `<div class="scan-queue-notice">另有 ${current().queued.length} 次扫码待确认归属。<button class="scan-link" data-scan-action="queue">明确补入本单</button></div>` : ''}<div class="scan-table-head"><span>本单明细${d.items.length ? ' · ' + d.items.length + ' 种' : ''}</span><button type="button" class="scan-undo-btn" data-scan-action="undo" ${model.canUndo ? '' : 'disabled'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 1 1 0 11H8"/></svg>撤销上一扫</button></div><div class="scan-table-shell"><div class="scan-table-wrap"><table class="scan-items-table"><thead><tr><th>商品 / 规格</th><th>数量</th><th>单价</th><th>金额</th><th class="scan-col-actions">操作</th></tr></thead><tbody>${d.items.map(item => `<tr><td><b>${esc(item.name)}</b><span>${esc([item.spec, item.unit, item.barcode].filter(Boolean).join(' · '))}</span>${item.needsPrice ? '<button type="button" class="scan-link scan-error" data-scan-action="confirm-price" data-line-id="' + esc(item.lineId) + '">缺少默认价，确认当前单价</button>' : ''}</td><td><input aria-label="${esc(item.name)}数量" type="number" min="0" step="any" data-line-id="${esc(item.lineId)}" data-line-field="qty" value="${esc(item.qty)}"></td><td><input aria-label="${esc(item.name)}单价" type="number" min="0" step="0.01" data-line-id="${esc(item.lineId)}" data-line-field="price" value="${esc(item.price)}"></td><td data-line-amount="${esc(item.lineId)}">¥${fmtMoney(item.amount)}</td><td class="scan-col-actions"><button type="button" class="scan-row-remove" data-scan-action="remove-line" data-line-id="${esc(item.lineId)}" title="移除整行" aria-label="移除 ${esc(item.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"/><path d="M18.5 6l-1 13.2A1.8 1.8 0 0 1 15.7 21H8.3a1.8 1.8 0 0 1-1.8-1.8L5.5 6"/><path d="M10 10.5v6M14 10.5v6"/></svg></button></td></tr>`).join('') || '<tr><td colspan="5" class="scan-empty">等待扫描商品；未登记条码会保留在下方。</td></tr>'}</tbody></table></div><div class="scan-scrollbar" aria-hidden="true"><span></span></div></div>${d.issues.length ? `<section class="scan-issues" aria-label="待处理扫码"><h2>待处理扫码 ${d.issues.length}</h2>${d.issues.map(record => `<div class="scan-issue"><div><b>${esc(record.code)}</b><span>${esc(record.reason)}</span></div><button class="btn btn-ghost btn-sm" data-scan-action="resolve" data-issue-id="${esc(record.id)}">处理</button><button class="scan-link" data-scan-action="remove-issue" data-issue-id="${esc(record.id)}">移除</button></div>`).join('')}</section>` : ''}<div class="scan-bottom"><strong data-scan-total>合计 ¥${fmtMoney(total())}</strong><button class="btn btn-primary" data-scan-action="finish">提前结束本单</button></div>` : '<div class="scan-empty"><b>扫一下，就开始记货</b><p>同一商品重复扫描会累加数量。没有登记的条码会保留，处理完再保存。</p><button class="btn btn-ghost" data-scan-action="home">返回送货单首页</button></div>'}</div>`;
     updateTotals();
     syncScrollbar();
+    paintReceipt();
+  }
+  function paintReceipt() {
+    if (!view || !lastReceipt) return;
+    let receipt = view.querySelector('[data-scan-receipt]');
+    if (!receipt) {
+      receipt = document.createElement('div');
+      receipt.className = 'scan-last-receipt';
+      receipt.dataset.scanReceipt = '';
+      receipt.setAttribute('role', 'status');
+      view.querySelector('.scan-entry')?.after(receipt);
+    }
+    receipt.textContent = lastReceipt;
   }
   function syncScrollbar() {
     const wrap = view?.querySelector('.scan-table-wrap'), bar = view?.querySelector('.scan-scrollbar');
@@ -384,6 +400,8 @@ window.ScanOrders = (() => {
     if (view && draft()) for (const item of draft().items) { const cell = view.querySelector('[data-line-amount="' + item.lineId + '"]'); if (cell) cell.textContent = '¥' + fmtMoney(item.amount); }
   }
   function update() {
+    // A later edit/undo/save must not leave a stale scan receipt on screen.
+    lastReceipt = '';
     paint(); if (current().phase === 'confirm') showConfirmation(); else closeConfirmation(); status();
   }
   function status() {
@@ -423,14 +441,15 @@ window.ScanOrders = (() => {
   }
   function start() {
     if (started) return; ensure(); started = true;
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'scanner-launch'; button.dataset.scannerLaunch = ''; button.title = '扫码接单 / 恢复扫码草稿';
-    button.addEventListener('click', () => { if (draft() || model.error) open(); else configure(); });
-    document.querySelector('#desktop-app .new-order-button')?.before(button);
+    // 悬浮「扫码接单」按钮已移除，入口统一收进「设置 → 扫码接单」。
     if (window.__DNS_DEV) {
+      // 调试按钮放在导航栏最左侧（「商品」左边），样式与 nav-item 完全一致，间距相同。
+      const nav = document.querySelector('#desktop-app .header-nav');
       const debug = document.createElement('button');
-      debug.type = 'button'; debug.className = 'scanner-launch scan-debug-launch'; debug.dataset.scanDebugLaunch = ''; debug.title = '模拟扫码（调试，仅开发模式）'; debug.textContent = '模拟扫码（调试）';
+      debug.type = 'button'; debug.className = 'nav-item scan-debug-launch'; debug.dataset.scanDebugLaunch = ''; debug.title = '模拟扫码（调试，仅开发模式）'; debug.setAttribute('aria-label', '模拟扫码');
+      debug.innerHTML = '<span class="nav-disc"><svg><use href="#i-scan"/></svg></span><span>模拟扫码</span>';
       debug.addEventListener('click', () => { if (!view?.isConnected) open(); setTimeout(simulateOneScan, 320); });
-      button.after(debug);
+      nav?.prepend(debug);
     }
     document.addEventListener('keydown', keydown, true);
     timer = setInterval(tick, 250);

@@ -10,7 +10,9 @@
 const { ipcRenderer, contextBridge } = require('electron');
 
 const isDev = typeof process !== 'undefined' && Array.isArray(process.argv) && process.argv.includes('--dns-dev');
-const isIsolated = !!(contextBridge && typeof process !== 'undefined' && process.contextIsolated);
+// `process.contextIsolated` is not exposed consistently in sandboxed Electron
+// dev windows. The presence of contextBridge is the reliable capability check.
+const isIsolated = !!contextBridge;
 
 const storageCache = new Map();
 let initialStorageInfo = {};
@@ -108,6 +110,20 @@ const RawBridge = {
   respondClosePrompt(result) {
     try { ipcRenderer.send('sd:closePromptResult', result || {}); } catch (_) { /* ignore */ }
   },
+
+  // 自绘窗控（Windows 隐藏原生标题栏后的圆形最小化/最大化/关闭按钮）
+  winControls: {
+    minimize() { return ipcRenderer.invoke('sd:win:minimize').catch(error => ({ ok: false, error: String(error?.message || error) })); },
+    toggleMaximize() { return ipcRenderer.invoke('sd:win:maximize').catch(error => ({ ok: false, error: String(error?.message || error) })); },
+    close() { return ipcRenderer.invoke('sd:win:close').catch(error => ({ ok: false, error: String(error?.message || error) })); },
+    onState(handler) {
+      if (typeof handler !== 'function') return () => {};
+      const listener = (_e, state) => { try { handler(state || {}); } catch (_) { /* ignore */ } };
+      ipcRenderer.on('sd:winState', listener);
+      return () => { try { ipcRenderer.removeListener('sd:winState', listener); } catch (_) { /* ignore */ } };
+    }
+  },
+  customWindowControls: typeof process !== 'undefined' && process.platform === 'win32',
 
   saveFile(fileName, mime, base64) {
     return ipcRenderer.invoke('sd:saveFile', { fileName, mime, base64 });
@@ -221,6 +237,10 @@ if (isIsolated) {
   };
   window.Android = {
     isDesktop: true,
+    // Some Electron sandbox/dev combinations expose the legacy fallback object
+    // instead of contextBridge; keep window controls available through it too.
+    winControls: RawBridge.winControls,
+    customWindowControls: RawBridge.customWindowControls,
     desktopAssetsUrl: RawBridge.desktopAssetsUrl,
     saveFile(fileName, mime, base64) {
       return RawBridge.saveFile(fileName, mime, base64)

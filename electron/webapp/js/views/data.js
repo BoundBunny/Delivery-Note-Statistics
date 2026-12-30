@@ -23,7 +23,8 @@ function dataListView({ kind, title, editId }) {
     const groups = $$('[data-customer-group]', el);
     const toolbarHeight = $('.customer-toolbar', el).getBoundingClientRect().height;
     let current = groups[0];
-    groups.forEach(group => { if (group.getBoundingClientRect().top <= scrollTopEdge() + toolbarHeight + 18) current = group; });
+    const threshold = scrollTopEdge() + toolbarHeight + 18;
+    groups.forEach(group => { if (group.getBoundingClientRect().top <= threshold) current = group; });
     $$('[data-customer-letter]', el).forEach(button => {
       const active = Boolean(current && current.dataset.customerGroup === button.dataset.customerLetter);
       button.classList.toggle('on', active);
@@ -191,7 +192,7 @@ function dataListView({ kind, title, editId }) {
     if (action === 'del') {
       let text = target.name;
       if (isCustomers) {
-        const linked = Store.listOrders().filter(o => o.customer && String(o.customer.id) === String(target.id)).length;
+        const linked = Store.countCustomerOrders(target.id);
         text = linked > 0
           ? `「${target.name}」名下有 ${linked} 张历史送货单。删除仅从客户档案移除，历史单据不会被删除，但后续开单不再自动带出该客户。`
           : `确认删除客户「${target.name}」？删除后不可恢复。`;
@@ -220,8 +221,28 @@ function dataListView({ kind, title, editId }) {
       if (a === 'new') { st.editing = 'new'; render(); return; }
       if (a === 'form-cancel') { st.editing = null; render(); return; }
       if (a === 'form-save') {
-        const name = $('[data-role="name"]', el).value.trim();
-        if (!name) { toast('请填写名称', true); return; }
+        const clearErr = inp => {
+          if (!inp) return;
+          inp.classList.remove('is-invalid');
+          inp.removeAttribute('aria-invalid');
+          inp.closest('.field')?.querySelector('.field-err')?.remove();
+        };
+        const setErr = (inp, msg) => {
+          if (!inp) return;
+          clearErr(inp);
+          inp.classList.add('is-invalid');
+          inp.setAttribute('aria-invalid', 'true');
+          const p = document.createElement('div');
+          p.className = 'field-err';
+          p.setAttribute('role', 'alert');
+          p.textContent = msg;
+          inp.closest('.field')?.appendChild(p);
+          inp.focus();
+        };
+        const nameInp = $('[data-role="name"]', el);
+        clearErr(nameInp);
+        const name = nameInp.value.trim();
+        if (!name) { setErr(nameInp, '请填写名称'); toast('请填写名称', true); return; }
         const payload = { name };
         ['phone', 'contact', 'address', 'remark'].forEach(k => {
           const inp = $('[data-role="' + k + '"]', el);
@@ -232,10 +253,12 @@ function dataListView({ kind, title, editId }) {
             const inp = $('[data-role="' + k + '"]', el);
             if (inp) payload[k] = inp.value.trim();
           });
-          try {
-            payload.price = readOptionalMoney($('[data-role="price"]', el), '商品单价');
-            payload.cost = readOptionalMoney($('[data-role="cost"]', el), '成本价');
-          } catch (error) { toast(error.message, true); return; }
+          const priceInp = $('[data-role="price"]', el), costInp = $('[data-role="cost"]', el);
+          clearErr(priceInp); clearErr(costInp);
+          try { payload.price = readOptionalMoney(priceInp, '商品单价'); }
+          catch (error) { setErr(priceInp, error.message); toast(error.message, true); return; }
+          try { payload.cost = readOptionalMoney(costInp, '成本价'); }
+          catch (error) { setErr(costInp, error.message); toast(error.message, true); return; }
         }
         if (st.editing !== 'new') payload.id = st.editing;
         try { if (kind === 'products') Store.assertProductBarcode(payload); kind === 'customers' ? Store.upsertCustomer(payload) : Store.upsertProduct(payload); }
@@ -270,6 +293,11 @@ function dataListView({ kind, title, editId }) {
   });
 
   el.addEventListener('input', e => {
+    if (e.target.classList?.contains('is-invalid')) {
+      e.target.classList.remove('is-invalid');
+      e.target.removeAttribute('aria-invalid');
+      e.target.closest('.field')?.querySelector('.field-err')?.remove();
+    }
     if (!e.target.matches('[data-role="kw"]')) return;
     clearTimeout(kwTimer);
     kwTimer = setTimeout(() => { st.kw = e.target.value; if (!st.editing) render(); }, 200);
@@ -301,6 +329,152 @@ function dataListView({ kind, title, editId }) {
 Views.customers = { render(params) { const id=params&&params.edit;return dataListView({ kind:'customers',title:'客户管理',editId:id==='new'||Store.getCustomer(id)?id:null }); } };
 
 /* ============================================================
+ * views/data.js — 供应商管理（列表视图，字段 name/contact/phone）
+ *   与客户管理同套 dataListView 流程，去掉字母分组与地址字段。
+ * ============================================================ */
+function supplierListView({ editId }) {
+  const st = { kw: '', editing: editId || null };
+  let kwTimer = null;
+  const el = document.createElement('div');
+  el.className = 'view active suppliers-view';
+
+  const formHtml = (d) => `
+    <div class="order-meta" style="padding:14px 16px">
+      <div class="field"><label class="lab">供应商名称 *</label><input data-role="name" value="${esc(d ? d.name : '')}" placeholder="必填"></div>
+      <div class="field-row">
+        <div class="field"><label class="lab">联系人</label><input data-role="contact" value="${esc(d ? d.contact : '')}"></div>
+        <div class="field"><label class="lab">电话</label><input data-role="phone" value="${esc(d ? d.phone : '')}"></div>
+      </div>
+      <div class="btn-row" style="padding:4px 0 0">
+        <button class="btn btn-ghost" data-act="form-cancel">取消</button>
+        <button class="btn btn-primary" data-act="form-save">保存</button>
+      </div>
+    </div>`;
+
+  const render = () => {
+    const list = Store.listSuppliers(st.kw);
+    const body = $('[data-role="list"]', el);
+    if (st.editing === 'new' || st.editing) {
+      const d = st.editing === 'new' ? null : Store.getSupplier(st.editing);
+      body.innerHTML = formHtml(d);
+      return;
+    }
+    const purchaseCounts = new Map();
+    Store.listPurchases().forEach(p => {
+      if (p.supplier && p.supplier.id != null) {
+        const id = String(p.supplier.id);
+        purchaseCounts.set(id, (purchaseCounts.get(id) || 0) + 1);
+      }
+    });
+    if (!list.length) {
+      body.innerHTML = `<div class="empty customer-empty">
+        <div class="em-t">${st.kw ? '没有找到匹配的' : '还没有'}供应商</div>
+        <div class="em-s">${st.kw ? '试试其他名称、联系人或电话' : '点击上方「新增」开始添加'}</div>
+      </div>`;
+      return;
+    }
+    body.innerHTML = list.map(item => `
+      <div class="list-item" data-item-id="${esc(item.id)}">
+        <div class="li-main">
+          <div class="li-title">${esc(item.name)}</div>
+          <div class="li-sub">${esc([item.contact, item.phone].filter(Boolean).join(' · ') || '无联系方式')}</div>
+        </div>
+        <div class="li-end"><div class="num" style="font-size:13px;color:var(--muted);font-weight:600">供应商</div>
+          <div class="cap">${purchaseCounts.get(String(item.id)) || 0} 张进货单</div>
+        </div>
+        <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      </div>`).join('');
+  };
+
+  el.innerHTML = `
+    <div class="topbar">
+      <h1>供应商管理</h1>
+      <button class="btn btn-ghost btn-sm" data-act="new">+ 新增</button>
+    </div>
+    <div class="searchbar">
+      <input class="input" placeholder="搜索供应商名称 / 联系人 / 电话" data-role="kw" value="${esc(st.kw)}">
+    </div>
+    <div class="list" data-role="list"></div>
+    <div class="hint" style="margin:0 20px;text-align:center">点击列表项可修改或删除供应商资料</div>`;
+
+  render();
+
+  el.addEventListener('click', async e => {
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      const a = act.dataset.act;
+      if (a === 'new') { st.editing = 'new'; render(); return; }
+      if (a === 'form-cancel') { st.editing = null; render(); return; }
+      if (a === 'form-save') {
+        const name = $('[data-role="name"]', el).value.trim();
+        if (!name) { toast('请填写供应商名称', true); return; }
+        const payload = { name };
+        ['contact', 'phone'].forEach(k => {
+          const inp = $('[data-role="' + k + '"]', el);
+          if (inp) payload[k] = inp.value.trim();
+        });
+        if (st.editing !== 'new') payload.id = st.editing;
+        try { Store.upsertSupplier(payload); }
+        catch (error) { toast(error.message || '保存失败', true); return; }
+        el.dispatchEvent(new Event('dns-form-committed', { bubbles: true }));
+        toast('已保存');
+        st.editing = null;
+        render();
+        return;
+      }
+    }
+    const item = e.target.closest('.list-item');
+    if (!item) return;
+    const target = Store.getSupplier(item.dataset.itemId);
+    if (!target) return;
+    const doAct = await new Promise(res => {
+      const sheet = openSheet(`
+        <div style="padding:4px 0 8px">
+          <button class="btn btn-ghost btn-block" data-o="edit">修改资料</button>
+          <button class="btn btn-danger-ghost btn-block" style="margin-top:8px" data-o="del">删除</button>
+        </div>`, target.name);
+      const bd = $('.sheet-bd', sheet.mask);
+      bd.addEventListener('click', e => {
+        const o = e.target.closest('[data-o]');
+        if (!o) return;
+        sheet.mask.remove();
+        res(o.dataset.o);
+      });
+    });
+    if (doAct === 'edit') { st.editing = target.id; render(); return; }
+    if (doAct === 'del') {
+      const linked = Store.countSupplierPurchases(target.id);
+      const text = linked > 0
+        ? `「${target.name}」名下有 ${linked} 张历史进货单。删除仅从供应商档案移除，历史单据不会被删除。`
+        : `确认删除供应商「${target.name}」？删除后不可恢复。`;
+      const ok = await confirmDialog({ title: '删除供应商？', text, okText: '删除', danger: true });
+      if (!ok) return;
+      try { Store.deleteSupplier(target.id); }
+      catch (error) { toast(error.message || '删除失败', true); return; }
+      toast('已删除');
+      render();
+    }
+  });
+
+  el.addEventListener('input', e => {
+    if (e.target.classList?.contains('is-invalid')) {
+      e.target.classList.remove('is-invalid');
+      e.target.removeAttribute('aria-invalid');
+      e.target.closest('.field')?.querySelector('.field-err')?.remove();
+    }
+    if (!e.target.matches('[data-role="kw"]')) return;
+    clearTimeout(kwTimer);
+    kwTimer = setTimeout(() => { st.kw = e.target.value; if (!st.editing) render(); }, 200);
+  });
+
+  el.dispose = () => { clearTimeout(kwTimer); };
+
+  return el;
+}
+
+Views.suppliers = { render(params) { const id = params && params.edit; return supplierListView({ editId: id === 'new' || Store.getSupplier(id) ? id : null }); } };
+
+/* ============================================================
  * views/data.js — 商品管理（卡片网格视图）
  *   风格参考 POS：顶部分类胶囊 + 商品卡片网格。
  *   分类：所有 / 烟酒 / 饮料 / 零食 / 其他。
@@ -319,12 +493,12 @@ function productCardView(params) {
   ];
   const CAT_KEYS = CATS.map(c => c.key);
   const GRADS = [
-    'linear-gradient(135deg,#EEF2FF,#C7D2FE)',
-    'linear-gradient(135deg,#F5F3FF,#DDD6FE)',
-    'linear-gradient(135deg,#ECFDF5,#A7F3D0)',
-    'linear-gradient(135deg,#FFF7ED,#FED7AA)',
-    'linear-gradient(135deg,#F0F9FF,#BAE6FD)',
-    'linear-gradient(135deg,#FDF2F8,#FBCFE8)'
+    'linear-gradient(135deg,#ffffff,#eef2f7)',
+    'linear-gradient(135deg,#ffffff,#e9eff5)',
+    'linear-gradient(135deg,#ffffff,#f1f5f9)',
+    'linear-gradient(135deg,#ffffff,#eef4f6)',
+    'linear-gradient(135deg,#ffffff,#edf1f5)',
+    'linear-gradient(135deg,#ffffff,#f2f6f9)'
   ];
   const TRASH = '<path d="M3 6h18"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"/><path d="M18.5 6l-1 13.2A1.8 1.8 0 0 1 15.7 21H8.3a1.8 1.8 0 0 1-1.8-1.8L5.5 6"/><path d="M10 10.5v6M14 10.5v6"/>';
   // 旧版本分类键值 → 新分类（兼容历史商品数据）
@@ -367,6 +541,7 @@ function productCardView(params) {
         <svg class="pm-search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
         <input class="input" type="search" placeholder="搜索商品名称 / 编号 / 规格" data-role="kw" autocomplete="off">
       </div>
+      <button type="button" class="btn btn-primary pm-create" data-act="new">+ 新增商品</button>
     </div>
     <div data-role="browse">
       <div class="pm-cats" data-role="cats" role="tablist" aria-label="商品分类"></div>
@@ -374,6 +549,17 @@ function productCardView(params) {
       <div class="pm-grid" data-role="grid"></div>
     </div>
     <div data-role="form" class="hidden"></div>`;
+
+  let stockCache = new Map();
+  const refreshStockCache = () => {
+    stockCache = new Map();
+    if (typeof Store.productStockRows === 'function') {
+      Store.productStockRows().forEach(({ product, qty }) => {
+        if (product && product.id != null) stockCache.set(String(product.id), qty);
+      });
+    }
+  };
+  const stockOf = id => stockCache.has(String(id)) ? stockCache.get(String(id)) : Store.stockOnHand(id);
 
   const cardHtml = p => `
     <div class="pm-card${p.archived ? ' pm-card--archived' : ''}" data-id="${esc(p.id)}" role="button" tabindex="0" aria-label="编辑商品 ${esc(p.name)}">
@@ -388,6 +574,7 @@ function productCardView(params) {
           <div class="pm-name" title="${esc(p.name)}">${esc(p.name)}</div>
           <div class="pm-price">${p.price != null ? '¥' + fmtPrice(p.price) : '未定价'}</div>
           <div class="pm-meta">${esc((p.spec && p.unit && String(p.spec).includes(p.unit)) ? p.spec : ([p.spec, p.unit].filter(Boolean).join(' / ') || '无规格'))}</div>
+          <div class="pm-stock" data-stock-for="${esc(p.id)}">库存：${esc(fmtNum(stockOf(p.id)))}</div>
         </div>
         ${p.archived ? `<button type="button" class="pm-restore" data-restore="${esc(p.id)}" aria-label="恢复上架 ${esc(p.name)}" title="恢复上架">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
@@ -403,6 +590,14 @@ function productCardView(params) {
       <span class="pm-add-circle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
       <span class="pm-add-label">添加商品</span>
     </button>`;
+
+  const stockPanelHtml = d => {
+    if (!d) return '';
+    const allMoves = Store.listStockMoves();
+    const reversedIds = new Set(allMoves.map(row => row.reverseOf).filter(Boolean));
+    const recent = allMoves.filter(m => m.productId === d.id).reverse().slice(0, 20);
+    return `<section class="product-stock-panel"><h3>库存</h3><p>当前库存：<strong>${esc(fmtNum(Store.stockOnHand(d.id)))} ${esc(d.unit || '')}</strong></p><form data-stock-adjust><input type="hidden" name="pid" value="${esc(d.id)}"><input name="qty" type="number" step="any" placeholder="增减数量，如 10 或 -2" required><input name="note" placeholder="调整原因（必填）" required><button class="btn btn-ghost" type="submit">记录盘点调整</button></form><h4>最近流水</h4><div class="list">${recent.map(move => `<div class="list-item"><div class="li-main"><b>${esc(move.sourceNo)} · ${move.type === 'reverse' ? '冲销' : move.type === 'in' ? '入库' : '出库'}</b><small>${esc(move.date)} / ${esc(move.note || '')} / ${esc(fmtNum(move.qty))} ${esc(move.unit)}</small></div>${move.type !== 'reverse' && !reversedIds.has(move.id) ? `<button type="button" class="btn btn-ghost" data-stock-reverse="${esc(move.id)}">冲销</button>` : '<span class="hint">已记账</span>'}</div>`).join('') || '<p class="hint">暂无库存流水</p>'}</div></section>`;
+  };
 
   const formHtml = d => `
     <div class="order-meta" style="padding:14px 16px">
@@ -435,9 +630,10 @@ function productCardView(params) {
             <button type="button" class="btn btn-ghost btn-sm" data-act="pick-image">选择图片</button>
             <button type="button" class="btn btn-ghost btn-sm${st.image ? '' : ' hidden'}" data-act="remove-image">移除图片</button>
           </div>
-          <div class="pm-img-hint">图片保存在本机，纯本地存储，不上传网络。</div>
-        </div>
+      <div class="pm-img-hint">图片保存在本机，纯本地存储，不上传网络。</div>
       </div>
+      </div>
+      ${stockPanelHtml(d)}
       <div class="btn-row" style="padding:4px 0 0">
         <button class="btn btn-ghost" data-act="form-cancel">取消</button>
         <button class="btn btn-primary" data-act="form-save">保存</button>
@@ -514,6 +710,7 @@ function productCardView(params) {
 
   const renderGrid = () => {
     stopGridObserver();
+    refreshStockCache();
     const list = currentList();
     gridList = list;
     gridRendered = 0;
@@ -562,9 +759,11 @@ function productCardView(params) {
     st.editing = id;
     const d = (id && id !== 'new') ? Store.getProduct(id) : null;
     st.image = (d && d.image) ? d.image : '';
-    // 新增 / 编辑商品时，右上角搜索框不应出现
+    // 新增 / 编辑商品时，右上角搜索框和新增按钮不应出现
     const searchbar = $('.pm-searchbar', el);
     if (searchbar) searchbar.classList.add('hidden');
+    const createBtn = $('.pm-create', el);
+    if (createBtn) createBtn.hidden = true;
     $('[data-role="browse"]', el).classList.add('hidden');
     const wrap = $('[data-role="form"]', el);
     wrap.classList.remove('hidden');
@@ -596,6 +795,8 @@ function productCardView(params) {
     wrap.classList.add('hidden');
     const searchbar = $('.pm-searchbar', el);
     if (searchbar) searchbar.classList.remove('hidden');
+    const createBtn = $('.pm-create', el);
+    if (createBtn) createBtn.hidden = false;
     $('[data-role="browse"]', el).classList.remove('hidden');
     renderCats();
     renderGrid();
@@ -603,17 +804,39 @@ function productCardView(params) {
 
   const saveForm = () => {
     const wrap = $('[data-role="form"]', el);
-    const name = ($('[data-role="name"]', wrap).value || '').trim();
-    if (!name) { toast('请填写商品名称', true); return; }
+    const clearErr = inp => {
+      if (!inp) return;
+      inp.classList.remove('is-invalid');
+      inp.removeAttribute('aria-invalid');
+      inp.closest('.field')?.querySelector('.field-err')?.remove();
+    };
+    const setErr = (inp, msg) => {
+      if (!inp) return;
+      clearErr(inp);
+      inp.classList.add('is-invalid');
+      inp.setAttribute('aria-invalid', 'true');
+      const p = document.createElement('div');
+      p.className = 'field-err';
+      p.setAttribute('role', 'alert');
+      p.textContent = msg;
+      inp.closest('.field')?.appendChild(p);
+      inp.focus();
+    };
+    const nameInp = $('[data-role="name"]', wrap);
+    const priceInp = $('[data-role="price"]', wrap);
+    const costInp = $('[data-role="cost"]', wrap);
+    [nameInp, priceInp, costInp].forEach(clearErr);
+    const name = (nameInp.value || '').trim();
+    if (!name) { setErr(nameInp, '请填写商品名称'); toast('请填写商品名称', true); return; }
     const payload = { name };
     ['code', 'barcode', 'spec', 'unit', 'remark', 'category'].forEach(k => {
       const inp = $('[data-role="' + k + '"]', wrap);
       if (inp) payload[k] = inp.value.trim();
     });
-    try {
-      payload.price = readOptionalMoney($('[data-role="price"]', wrap), '商品单价');
-      payload.cost = readOptionalMoney($('[data-role="cost"]', wrap), '成本价');
-    } catch(error) { toast(error.message,true);return; }
+    try { payload.price = readOptionalMoney(priceInp, '商品单价'); }
+    catch(error) { setErr(priceInp, error.message); toast(error.message,true);return; }
+    try { payload.cost = readOptionalMoney(costInp, '成本价'); }
+    catch(error) { setErr(costInp, error.message); toast(error.message,true);return; }
     payload.image = st.image || '';
     if (st.editing !== 'new') payload.id = st.editing;
     try { Store.assertProductBarcode(payload); Store.upsertProduct(payload); } catch(error) { toast(error.message || '保存失败',true);return; }
@@ -627,6 +850,13 @@ function productCardView(params) {
   if (params && params.edit && (params.edit === 'new' || Store.getProduct(params.edit))) openForm(params.edit);
 
   el.addEventListener('click', async e => {
+    const reverse = e.target.closest('[data-stock-reverse]');
+    if (reverse) {
+      if (!await confirmDialog({title:'冲销这条库存流水？',text:'将新增反向记录，原始流水保留。'})) return;
+      try { Store.reverseStockMove(reverse.dataset.stockReverse); toast('已冲销'); if (st.editing) openForm(st.editing); }
+      catch (error) { toast(error.message, true); }
+      return;
+    }
     const catBtn = e.target.closest('[data-cat]');
     if (catBtn) { st.category = catBtn.dataset.cat; renderCats(); renderGrid(); return; }
 
@@ -689,9 +919,22 @@ function productCardView(params) {
   });
 
   el.addEventListener('input', e => {
+    if (e.target.classList?.contains('is-invalid')) {
+      e.target.classList.remove('is-invalid');
+      e.target.removeAttribute('aria-invalid');
+      e.target.closest('.field')?.querySelector('.field-err')?.remove();
+    }
     if (!e.target.matches('[data-role="kw"]')) return;
     clearTimeout(kwTimer);
     kwTimer = setTimeout(() => { st.kw = e.target.value; renderGrid(); }, 180);
+  });
+
+  el.addEventListener('submit', e => {
+    if (!e.target.matches('[data-stock-adjust]')) return;
+    e.preventDefault();
+    const form=e.target;
+    try { Store.adjustStock(form.elements.pid.value,form.elements.qty.value,form.elements.note.value); toast('库存调整已记录'); openForm(form.elements.pid.value); }
+    catch(error) { toast(error.message,true); }
   });
 
   el.dispose = () => { clearTimeout(kwTimer); stopGridObserver(); };

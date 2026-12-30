@@ -284,6 +284,7 @@ function dataUrlToBlob(dataUrl) {
 
 Views.print = {
   render(params) {
+    if (params && params.purchase) return renderPurchasePrint(params.purchase);
     const o = Store.getOrder(params.id);
     const el = document.createElement('div');
     el.className = 'view active';
@@ -356,13 +357,13 @@ Views.print = {
     el.innerHTML = `
       <div id="print-toolbar">
         <div class="topbar">
-          <button class="icbtn" data-act="back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button type="button" class="icbtn" data-act="back" aria-label="返回单据"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
           <h1>打印预览</h1>
-          <button class="icbtn" data-act="share"><svg viewBox="0 0 24 24"><path d="M12 3v13m0-13 4 4m-4-4-4 4M5 21h14"/></svg></button>
+          <button type="button" class="icbtn" data-act="share" aria-label="分享单据图片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m0-13 4 4m-4-4-4 4M5 21h14"/></svg></button>
         </div>
         <div style="display:flex;gap:8px;padding:10px 16px;background:var(--paper);border-bottom:1px solid var(--line)">
-          <button class="btn btn-primary btn-sm" data-act="save-img" style="flex:1"><svg viewBox="0 0 24 24"><path d="M4 17v3h16v-3M12 3v12m0 0 4-4m-4 4-4-4"/></svg>保存图片</button>
-          <button class="btn btn-blue btn-sm" data-act="print" style="flex:1"><svg viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>打印 / 存PDF</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="save-img" style="flex:1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v3h16v-3M12 3v12m0 0 4-4m-4 4-4-4"/></svg>保存图片</button>
+          <button type="button" class="btn btn-primary btn-sm" data-act="print" style="flex:1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>打印 / 存PDF</button>
         </div>
       </div>
       <div class="hint document-scroll-hint">左右滑动查看完整单据</div>
@@ -411,3 +412,28 @@ Views.print = {
     return el;
   }
 };
+
+function renderPurchasePrint(id) {
+  const purchase = Store.getPurchase(id);
+  const el = document.createElement('div');
+  el.className = 'view active purchase-print-view';
+  el.id = 'print-view';
+  if (!purchase) {
+    el.innerHTML = '<div class="empty"><div class="em-t">进货单不存在</div><button class="btn btn-primary" data-act="back">返回</button></div>';
+    el.addEventListener('click', () => { location.hash = '#/purchases'; });
+    return el;
+  }
+  const supplier = purchase.supplier || {};
+  const rows = purchase.items || [];
+  el.innerHTML = `<div id="print-toolbar"><div class="topbar"><button type="button" class="icbtn" data-act="back" aria-label="返回进货单"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><h1>进货单打印预览</h1></div><div class="purchase-print-actions"><button type="button" class="btn btn-primary" data-act="print">打印 / 存PDF</button></div></div>
+    <div class="document-scroll print-document-scroll"><div class="doc-page"><div class="doc purchase-doc"><h1 class="purchase-doc-title">${esc(Store.getSettings().company || '进货单')}</h1><h2>进货单</h2>
+      <div class="purchase-doc-meta"><span><b>单据编号：</b>${esc(purchase.no)}</span><span><b>进货日期：</b>${esc(purchase.date)}</span><span><b>供应商：</b>${esc(supplier.name || '未选择')}</span><span><b>联系人：</b>${esc(purchase.contact || supplier.contact || '')}</span><span><b>联系电话：</b>${esc(purchase.phone || supplier.phone || '')}</span><span><b>送货人：</b>${esc(purchase.deliverer || '')}</span></div>
+      <table><thead><tr><th>序号</th><th>商品名称</th><th>规格/型号</th><th>单位</th><th>数量</th><th>单价(元)</th><th>金额(元)</th><th>生产日期</th><th>保质期至</th><th>备注</th></tr></thead><tbody>${rows.map((item,index)=>`<tr><td>${index+1}</td><td>${esc(item.name || '')}</td><td>${esc(item.spec || '')}</td><td>${esc(item.unit || '')}</td><td class="doc-num">${fmtNum(item.qty)}</td><td class="doc-num">${fmtPrice(item.price)}</td><td class="doc-num">${fmtMoney(item.amount)}</td><td>${esc(item.productionDate || '')}</td><td>${esc(item.expiryDate || '')}</td><td>${esc(item.remark || '')}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4"><b>合计</b></td><td>${fmtNum(sumQuantityText(rows.map(item=>item.qty)))}</td><td></td><td><b>¥${fmtMoney(purchase.total)}</b></td><td colspan="3"></td></tr></tfoot></table>
+      ${purchase.note ? `<div class="purchase-doc-note">备注：${esc(purchase.note)}</div>` : ''}<div class="purchase-doc-sign"><span>制单人：${esc(purchase.operator || '')}</span><span>验收签字：</span></div></div></div></div><div class="hint" style="text-align:center">A4 竖版进货单 · 打印时可选择「另存为 PDF」</div>`;
+  el.addEventListener('click', event => {
+    const action = event.target.closest('[data-act]')?.dataset.act;
+    if (action === 'back') { location.hash = '#/purchase/edit?id=' + encodeURIComponent(purchase.id); return; }
+    if (action === 'print') { if (window.Android?.printPdf) window.Android.printPdf('进货单_' + purchase.no); else window.print(); }
+  });
+  return el;
+}

@@ -26,11 +26,12 @@ const WINDOW_STATE_FILE = 'window-state.json';
 // 业务数据键前缀（设置/客户/商品/单据/一客一价/序号）。
 // 判断「安装目录是否为空」只看这些键：界面偏好等非业务文件不该影响恢复判断。
 const BUSINESS_PREFIX = 'sd_v1_';
-// 核心业务键：应用首次保存后六个文件都会存在（清空数据写入的是空集合，不会删文件），
+// 核心业务键：应用首次保存后业务文件都会存在（清空数据写入的是空集合，不会删文件），
 // 因此其中某个文件缺失或无法解析只可能是磁盘/误删问题，可以安全地从备份回填。
 const CORE_SHAPES = {
   sd_v1_settings: 'object', sd_v1_customers: 'array', sd_v1_products: 'array',
-  sd_v1_orders: 'array', sd_v1_lastprices: 'object', sd_v1_seqmap: 'object',
+  sd_v1_orders: 'array', sd_v1_suppliers: 'array', sd_v1_purchases: 'array',
+  sd_v1_purchaseseq: 'object', sd_v1_lastprices: 'object', sd_v1_seqmap: 'object',
 };
 function validCore(key, text) {
   if (typeof text !== 'string') return false;
@@ -106,14 +107,15 @@ function createDataStore(options) {
     if (!ensureDir(dir)) throw new Error('无法创建目录：' + dir);
     const tmp = path.join(dir, '.' + path.basename(target) + '.tmp');
     // 落盘后再改名：断电不能留下一个「已改名但内容为空」的数据文件
-    fs.writeFileSync(tmp, content, 'utf8');
-    const fd = fs.openSync(tmp, 'r+');
-    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     try {
+      fs.writeFileSync(tmp, content, 'utf8');
+      const fd = fs.openSync(tmp, 'r+');
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       fs.renameSync(tmp, target);
-    } catch (_) {
-      try { fs.rmSync(target, { force: true }); } catch (__) { /* ignore */ }
-      fs.renameSync(tmp, target);
+    } catch (error) {
+      // 替换失败时保留上次成功写入的文件。
+      try { fs.rmSync(tmp, { force: true }); } catch (_) { /* ignore */ }
+      throw error;
     }
   }
   // 只认「单键文件」：排除聚合快照 data.json / data-latest.json / data-YYYYMMDD-HHMMSS.json
@@ -137,24 +139,38 @@ function createDataStore(options) {
       data,
     }, null, 2);
   }
-  // 依次在逐键镜像、最新快照、按日快照（新→旧）里找某个核心键的可用副本
-  function backupCopy(key) {
-    const mirror = readText(fileFor(backupDir, key));
-    if (validCore(key, mirror)) return { text: mirror, from: path.basename(fileFor(backupDir, key)) };
-    const dated = listBackups().filter(file => path.basename(file) !== BACKUP_LATEST).reverse();
-    for (const file of [backupLatest, ...dated]) {
-      const snapshot = readJson(file);
-      const value = snapshot && snapshot.data && typeof snapshot.data === 'object' ? snapshot.data[key] : undefined;
-      const text = typeof value === 'string' ? value : value == null ? null : JSON.stringify(value);
-      if (validCore(key, text)) return { text, from: path.basename(file) };
+  // 镜像优先。逐份扫描快照，多个键缺失时对每份快照只解析一次。
+  function repairCoreKeys(mainEmpty, latest) {
+    const needed = Object.keys(CORE_SHAPES).filter(key => !validCore(key, state[key]));
+    if (!needed.length) return;
+    const copies = new Map();
+    if (!mainEmpty) {
+      for (const key of needed) {
+        const mirror = fileFor(backupDir, key);
+        const text = readText(mirror);
+        if (validCore(key, text)) copies.set(key, { text, from: path.basename(mirror) });
+      }
     }
-    return null;
-  }
-  function repairCoreKeys() {
-    Object.keys(CORE_SHAPES).forEach(key => {
+    function collect(snapshot, from) {
+      const data = snapshot && snapshot.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+      for (const key of needed) {
+        if (copies.has(key) || data[key] == null) continue;
+        const text = typeof data[key] === 'string' ? data[key] : JSON.stringify(data[key]);
+        if (validCore(key, text)) copies.set(key, { text, from });
+      }
+    }
+    if (copies.size < needed.length) collect(mainEmpty ? latest : readJson(backupLatest), BACKUP_LATEST);
+    if (copies.size < needed.length) {
+      for (const file of listBackups().reverse()) {
+        if (file === backupLatest) continue;
+        collect(readJson(file), path.basename(file));
+        if (copies.size === needed.length) break;
+      }
+    }
+    needed.forEach(key => {
       const missing = !(key in state);
-      if (!missing && validCore(key, state[key])) return;
-      const copy = backupCopy(key);
+      const copy = copies.get(key);
       if (!copy) {
         if (!missing) { quarantined.add(key); status.unrecovered.push(key); }
         return;
@@ -164,6 +180,10 @@ function createDataStore(options) {
         if (!missing) fs.copyFileSync(fileFor(dataDir, key), fileFor(dataDir, key) + '.corrupt-' + stamp());
         writeAtomic(fileFor(dataDir, key), copy.text);
         state[key] = copy.text;
+        if (mainEmpty && !status.restored) {
+          status.restored = true;
+          status.restoredFrom = copy.from;
+        }
         status.repaired.push({ key, reason: missing ? 'missing' : 'corrupt', from: copy.from });
       } catch (_) {
         if (!missing) { quarantined.add(key); status.unrecovered.push(key); }
@@ -182,7 +202,7 @@ function createDataStore(options) {
         if (!fs.existsSync(src)) return;
         fs.copyFileSync(src, fileFor(backupDir, key));
       });
-      fs.writeFileSync(backupLatest, serialize(), 'utf8');
+      writeAtomic(backupLatest, serialize());
       // 商品图片一并备份（只补新增/变化的文件，不重复拷贝）
       if (imageDirs.length) {
         const images = backupImages(imageDirs);
@@ -242,13 +262,7 @@ function createDataStore(options) {
     return ok;
   }
 
-  /* ---------- 启动加载 / 恢复 ----------
-   * 恢复规则（很重要）：
-   *  - 安装目录里一个键文件都没有 → 说明程序目录被删了/换了新目录，
-   *    这时才从「程序目录之外」的备份整体恢复。
-   *  - 只要安装目录里还剩任意键文件，就不按键从备份补，
-   *    否则用户在应用里「清空全部数据」后重启，数据会从备份里复活。
-   */
+  // 仅当主目录没有业务键时整体恢复。已有的合法空集合代表主动清空，不能覆盖。
   function load() {
     ensureDir(dataDir);
     ensureDir(backupDir);
@@ -276,12 +290,12 @@ function createDataStore(options) {
       });
     }
     // 3) 整体快照备份（聚合文件）也可用于恢复
-    const snapshot = readJson(backupLatest);
+    const snapshot = mainEmpty ? readJson(backupLatest) : null;
     if (snapshot && snapshot.data && typeof snapshot.data === 'object' && !Array.isArray(snapshot.data)) {
       Object.keys(snapshot.data).forEach(key => {
         if (isSnapshotKey(key)) return; // Older broken restores may have nested snapshots in this map.
         if (key in state) return;
-        if (!mainEmpty) return;              // 安装目录仍有数据 → 不复活被用户清掉的键
+        if (!mainEmpty) return;              // 主目录有业务数据时，不从快照复活被删除的键。
         const value = snapshot.data[key];
         const text = typeof value === 'string' ? value : JSON.stringify(value);
         state[key] = text;
@@ -290,9 +304,9 @@ function createDataStore(options) {
         try { writeAtomic(fileFor(dataDir, key), text); } catch (_) { /* ignore */ }
       });
     }
-    // 4) 安装目录仍有数据，但个别核心文件丢失/损坏 → 只回填这些键。
+    // 4) 整体恢复得到的镜像也可能损坏，写回备份前统一检查。
     //    必须在镜像之前做，否则坏文件会先一步把好备份覆盖掉。
-    if (!mainEmpty) repairCoreKeys();
+    repairCoreKeys(mainEmpty, snapshot);
     // 5) 启动即把当前状态镜像到安装目录之外，避免备份长期落后
     try { if (!writeBackupMirror()) backupDirty = true; }
     catch (_) { backupDirty = true; }
@@ -359,8 +373,7 @@ function createDataStore(options) {
         const value = legacy[key];
         if (typeof value !== 'string') return;
         if (key in state) return;
-        writeAtomic(fileFor(dataDir, key), value);
-        state[key] = value;
+        set(key, value);
         count++;
       });
     } catch (err) {

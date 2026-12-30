@@ -23,6 +23,7 @@ Views.settings = {
       restore: '<circle cx="12" cy="12" r="9" fill="currentColor" opacity=".15" stroke="none"/><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5M12 7v5l3 2"/>',
       export: '<path d="M5 3h9l5 5v13H5z" fill="currentColor" opacity=".15" stroke="none"/><path d="M14 3v5h5M9 12h4M9 16h3M16 17h6m-3-3 3 3-3 3M5 21V3h9l5 5v3"/>',
       import: '<path d="M5 3h9l5 5v13H5z" fill="currentColor" opacity=".15" stroke="none"/><path d="M14 3v5h5M12 11v7m-3-3 3 3 3-3M5 21V3h9l5 5v13"/>',
+      scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M3 12h18" fill="none"/><rect x="8" y="8" width="8" height="8" rx="1.5" fill="currentColor" opacity=".35" stroke="none"/>',
       trash: '<path d="M6 7h12l-1 14H7z" fill="currentColor" opacity=".15" stroke="none"/><path d="M4 7h16M9 7V3h6v4M6 7l1 14h10l1-14M10 11v6m4-6v6"/>',
       image: '<rect x="3" y="4" width="18" height="16" rx="3" fill="currentColor" opacity=".15" stroke="none"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M4 17l4.5-4.5a2 2 0 0 1 2.7 0L15 16m-1.5-1.5 1.8-1.8a2 2 0 0 1 2.7 0L21 16"/>',
     };
@@ -56,6 +57,7 @@ Views.settings = {
         <section class="settings-section" aria-labelledby="settings-basic-title">
           <h2 class="settings-section-title" id="settings-basic-title">基础资料</h2>
           <div class="settings-card">
+            ${row({ act: 'scan-orders', title: '扫码接单', note: '扫描商品条码快速开单，或恢复未完成的扫码单', icon: 'scan', tone: 'blue', value: window.ScanOrders?.prefs?.enabled ? '已开启' : '已关闭' })}
             ${row({ go: 'customers', title: '客户管理', note: '名称、电话、地址', icon: 'customers', tone: 'green', value: cnt.customers + ' 个' })}
             ${row({ go: 'products', title: '商品管理', note: '名称、规格、单价', icon: 'products', tone: 'blue', value: cnt.products + ' 个' })}
             ${row({ act: 'toggle-bg3d', title: '3D 场景工作台', note: '以仓库场景导航业务；关闭场景后仍可正常开单与管理资料', icon: 'image', tone: 'violet', value: bg3dValueText() })}
@@ -142,7 +144,7 @@ Views.settings = {
             <div class="settings-row settings-about-row">
               <img class="brand-icon brand-icon-about settings-brand-icon" src="assets/brand/dns-icon.svg" width="32" height="32" alt="送货宝标志">
               <span class="settings-row-main"><span class="settings-row-title">送货宝</span><span class="settings-row-note">完全本地离线运行 · 支持在线检查更新</span></span>
-              <span class="settings-row-value" data-role="app-version">v${esc(window.__appVersion || '2.0.10')}</span>
+              <span class="settings-row-value" data-role="app-version">v${esc(window.__appVersion || '2.0.11')}</span>
             </div>
             <div class="settings-about-actions">
               <button type="button" class="btn btn-primary btn-sm" data-act="check-updates">检查更新</button>
@@ -304,6 +306,12 @@ Views.settings = {
       const act = e.target.closest('[data-act]');
       if (!act) return;
       const a = act.dataset.act;
+      if (a === 'scan-orders') {
+        const scan = window.ScanOrders;
+        if (!scan) { toast('当前环境不支持扫码接单', true); return; }
+        if (scan.prefs.enabled) scan.open(); else scan.configure();
+        return;
+      }
       if (a === 'check-updates') {
         if (!(window.UpdateUI && window.UpdateUI.supported)) { toast('当前环境不支持检查更新', true); return; }
         window.UpdateUI.check();

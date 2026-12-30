@@ -16,7 +16,7 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
 const deadline = setTimeout(() => { console.error('SHOT_TIMEOUT'); app.exit(1); }, 60000);
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: WIDTH, height: HEIGHT, show: false, backgroundColor: '#f4f5f7', webPreferences: { offscreen: false } });
+  const win = new BrowserWindow({ width: WIDTH, height: HEIGHT, useContentSize: true, show: false, backgroundColor: '#f4f5f7', webPreferences: { offscreen: false } });
   await win.loadFile(htmlPath);
   await new Promise(r => setTimeout(r, 500));
   const png = await win.webContents.capturePage();
