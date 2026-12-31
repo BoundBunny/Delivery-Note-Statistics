@@ -159,14 +159,7 @@ Views.purchases = {
     const dialogs = new Set();
     el.dispose = () => { dialogs.forEach(mask => mask.remove()); dialogs.clear(); };
     const addItemCard = `<button type="button" class="pm-add" data-pick-item aria-label="添加货品"><span class="pm-add-circle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="pm-add-label">添加货品</span></button>`;
-    const renderItems = () => {
-      const box = el.querySelector('[data-items]');
-      if (!draft.items.length) {
-        box.innerHTML = addItemCard;
-        updateAmounts();
-        return;
-      }
-      box.innerHTML = draft.items.map((it, index) => `
+    const itemCardHtml = (it, index) => `
         <div class="om-card purchase-item-card" data-index="${index}">
           <div class="pic-head">
             <span class="pic-badge">第 ${index + 1} 项</span>
@@ -176,22 +169,62 @@ Views.purchases = {
           <div class="om-grid purchase-item-grid">
             ${fields.map((key, i) => field(labels[i], key, it[key], key.includes('Date') ? 'date' : ['qty', 'price'].includes(key) ? 'number' : 'text')).join('')}
           </div>
-        </div>`).join('') + addItemCard;
+        </div>`;
+    const renderItems = () => {
+      const box = el.querySelector('[data-items]');
+      if (!draft.items.length) {
+        box.innerHTML = addItemCard;
+        updateAmounts();
+        return;
+      }
+      box.innerHTML = draft.items.map(itemCardHtml).join('') + addItemCard;
       updateAmounts();
     };
-    const updateAmounts = () => {
+    const appendItems = (added, startIndex) => {
+      const addBtn = el.querySelector('[data-items] [data-pick-item]');
+      if (!addBtn) { renderItems(); return; }
+      addBtn.insertAdjacentHTML('beforebegin', added.map((it, offset) => itemCardHtml(it, startIndex + offset)).join(''));
+      updateAmounts();
+    };
+    const removeItemAt = index => {
+      draft.items.splice(index, 1);
+      const box = el.querySelector('[data-items]');
+      const card = box.querySelector(`.purchase-item-card[data-index="${index}"]`);
+      if (!card) { renderItems(); return; }
+      card.remove();
+      box.querySelectorAll('.purchase-item-card').forEach((node, i) => {
+        node.dataset.index = String(i);
+        const badge = node.querySelector('.pic-badge');
+        if (badge) badge.textContent = `第 ${i + 1} 项`;
+        const btn = node.querySelector('[data-remove]');
+        if (btn) btn.dataset.remove = String(i);
+      });
+      updateAmounts();
+    };
+    const updateAmounts = (onlyIndex = -1) => {
       let cents = 0;
       draft.items.forEach((it, i) => {
         const amount = amountCents(it.qty, it.price);
         if (Number.isSafeInteger(amount)) cents += amount;
-        const cell = el.querySelector(`[data-index="${i}"] [data-line-amount]`);
-        if (cell) cell.textContent = '小计 ¥ ' + fmtMoney(Number.isSafeInteger(amount) ? amount / 100 : 0);
+        if (onlyIndex < 0 || onlyIndex === i) {
+          const cell = el.querySelector(`[data-index="${i}"] [data-line-amount]`);
+          if (cell) cell.textContent = '小计 ¥ ' + fmtMoney(Number.isSafeInteger(amount) ? amount / 100 : 0);
+        }
       });
       el.querySelector('[data-total]').innerHTML = `<span>共 <b>${draft.items.length}</b> 项货品</span><span class="sum-money">合计 ¥ ${fmtMoney(cents / 100)}</span>`;
     };
     function openProductPicker(batch = false) {
+      const PAGE_SIZE = 40;
+      const allProducts = Store.listProducts('').map(p => ({
+        p,
+        search: [p.name, p.code, p.barcode, p.spec].filter(Boolean).join(' ').toLowerCase(),
+      }));
       const selected = new Map();
+      const quantities = new Map();
       let keyword = '';
+      let filtered = allProducts;
+      let renderedCount = 0;
+      let composing = false;
       const mask = document.createElement('div');
       dialogs.add(mask);
       mask.className = 'mask show center';
@@ -202,34 +235,98 @@ Views.purchases = {
         <div class="id-ft batch-ft"><div class="batch-summary" data-pick-summary></div><div class="batch-ft-btns"><button type="button" class="btn btn-ghost" data-cancel>取消</button><button type="button" class="btn btn-primary" data-confirm disabled>加入本单</button></div></div></div>`;
       $('#modal-root').appendChild(mask);
       const close = () => { mask.remove(); dialogs.delete(mask); };
-      const quantities = new Map();
-      const snapshotQty = () => { mask.querySelectorAll('[data-pick-qty]').forEach(input => quantities.set(input.dataset.pickQty, input.value)); return quantities; };
+      const listEl = mask.querySelector('[data-pick-list]');
+      const searchInput = mask.querySelector('[data-pick-search]');
+      const confirmBtn = mask.querySelector('[data-confirm]');
+      const summaryEl = mask.querySelector('[data-pick-summary]');
       const sync = () => {
-        mask.querySelector('[data-confirm]').disabled = !selected.size;
-        mask.querySelector('[data-pick-summary]').textContent = `已选 ${selected.size} 种`;
+        confirmBtn.disabled = !selected.size;
+        summaryEl.textContent = `已选 ${selected.size} 种`;
+      };
+      const itemHtml = p => {
+        const isSel = selected.has(p.id);
+        const qtyVal = quantities.has(p.id) ? quantities.get(p.id) : (isSel ? selected.get(p.id) : 1);
+        return `<div class="list-item">
+          <button type="button" class="id-pick-item${isSel ? ' on' : ''}" data-pick-pid="${esc(p.id)}" aria-pressed="${isSel}" style="flex:1;min-width:0">
+            <span class="id-pick-thumb">${p.image ? `<img class="id-pick-img" src="${esc(productImageUrl(p.image))}" alt="" loading="lazy" decoding="async">` : `<span class="id-pick-mono">${esc(Array.from(p.name || '货')[0])}</span>`}</span>
+            <span class="id-pick-info"><b>${esc(p.name)}</b><span>${esc([p.spec, p.unit].filter(Boolean).join(' / '))}</span></span><span class="id-pick-price">¥${fmtMoney(p.cost ?? 0)}</span>
+          </button><input type="number" min="0" step="any" class="input" style="width:76px;margin-left:8px" data-pick-qty="${esc(p.id)}" aria-label="${esc(p.name)}数量" value="${esc(qtyVal)}"></div>`;
+      };
+      const appendNextPage = () => {
+        if (renderedCount >= filtered.length) return;
+        const oldMore = listEl.querySelector('[data-pick-more]');
+        if (oldMore) oldMore.remove();
+        const next = filtered.slice(renderedCount, renderedCount + PAGE_SIZE);
+        renderedCount += next.length;
+        const html = next.map(({ p }) => itemHtml(p)).join('')
+          + (renderedCount < filtered.length
+            ? `<button type="button" class="btn btn-ghost btn-sm" data-pick-more style="width:100%;margin-top:8px">加载更多（已显示 ${renderedCount} / ${filtered.length}）</button>`
+            : '');
+        listEl.insertAdjacentHTML('beforeend', html);
       };
       const render = () => {
-        const list = Store.listProducts(keyword);
-        mask.querySelector('[data-pick-list]').innerHTML = list.length ? list.map(p => `<div class="list-item">
-          <button type="button" class="id-pick-item${selected.has(p.id) ? ' on' : ''}" data-pick-pid="${esc(p.id)}" aria-pressed="${selected.has(p.id)}" style="flex:1;min-width:0">
-            <span class="id-pick-thumb">${p.image ? `<img class="id-pick-img" src="${esc(productImageUrl(p.image))}" alt="">` : `<span class="id-pick-mono">${esc(Array.from(p.name || '货')[0])}</span>`}</span>
-            <span class="id-pick-info"><b>${esc(p.name)}</b><span>${esc([p.spec, p.unit].filter(Boolean).join(' / '))}</span></span><span class="id-pick-price">¥${fmtMoney(p.cost ?? 0)}</span>
-          </button><input type="number" min="0" step="any" class="input" style="width:76px;margin-left:8px" data-pick-qty="${esc(p.id)}" aria-label="${esc(p.name)}数量" value="${esc(selected.get(p.id) ?? 1)}"></div>`).join('') : '<div class="id-pick-empty">没有找到匹配的商品，可取消后使用手工添加</div>';
+        const kw = String(keyword || '').trim().toLowerCase();
+        filtered = kw ? allProducts.filter(entry => entry.search.includes(kw)) : allProducts;
+        renderedCount = 0;
+        listEl.scrollTop = 0;
+        if (!filtered.length) {
+          listEl.innerHTML = '<div class="id-pick-empty">没有找到匹配的商品，可取消后使用手工添加</div>';
+        } else {
+          listEl.innerHTML = '';
+          appendNextPage();
+        }
         sync();
       };
+      listEl.addEventListener('scroll', () => {
+        if (renderedCount < filtered.length && listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 160) {
+          appendNextPage();
+        }
+      }, { passive: true });
+      searchInput.addEventListener('compositionstart', () => { composing = true; });
+      searchInput.addEventListener('compositionend', () => {
+        composing = false;
+        if (keyword !== searchInput.value) { keyword = searchInput.value; render(); }
+      });
       mask.addEventListener('input', event => {
-        if (event.target.matches('[data-pick-search]')) { const quantities = snapshotQty(); keyword = event.target.value; render(); mask.querySelectorAll('[data-pick-qty]').forEach(input => { if (quantities.has(input.dataset.pickQty)) input.value = quantities.get(input.dataset.pickQty); }); }
-        if (event.target.matches('[data-pick-qty]')) { quantities.set(event.target.dataset.pickQty, event.target.value); if (selected.has(event.target.dataset.pickQty)) selected.set(event.target.dataset.pickQty, event.target.value); }
+        if (event.target === searchInput) {
+          if (composing || event.isComposing) return;
+          keyword = searchInput.value;
+          render();
+          return;
+        }
+        if (event.target.matches('[data-pick-qty]')) {
+          const id = event.target.dataset.pickQty;
+          quantities.set(id, event.target.value);
+          if (selected.has(id)) selected.set(id, event.target.value);
+        }
       });
       mask.addEventListener('click', event => {
         if (event.target.closest('[data-cancel]') || event.target === mask) { close(); return; }
         if (event.target.closest('[data-switch]')) { close(); openProductPicker(!batch); return; }
+        if (event.target.closest('[data-pick-more]')) { appendNextPage(); return; }
         const pick = event.target.closest('[data-pick-pid]');
         if (pick) {
           const id = pick.dataset.pickPid;
-          if (selected.has(id)) selected.delete(id);
-          else { if (!batch) selected.clear(); const qty = Array.from(mask.querySelectorAll('[data-pick-qty]')).find(input => input.dataset.pickQty === id); selected.set(id, qty.value); }
-          render(); return;
+          if (selected.has(id)) {
+            selected.delete(id);
+            pick.classList.remove('on');
+            pick.setAttribute('aria-pressed', 'false');
+          } else {
+            if (!batch) {
+              selected.clear();
+              listEl.querySelectorAll('.id-pick-item.on').forEach(btn => {
+                btn.classList.remove('on');
+                btn.setAttribute('aria-pressed', 'false');
+              });
+            }
+            const qtyInput = pick.parentElement.querySelector('[data-pick-qty]');
+            const qtyVal = qtyInput ? qtyInput.value : (quantities.get(id) ?? 1);
+            selected.set(id, qtyVal);
+            pick.classList.add('on');
+            pick.setAttribute('aria-pressed', 'true');
+          }
+          sync();
+          return;
         }
         if (event.target.closest('[data-confirm]')) {
           const items = [];
@@ -238,11 +335,12 @@ Views.purchases = {
             if (!p || !Number.isFinite(Number(qty)) || Number(qty) <= 0 || !isValidMoney(String(price)) || !Number.isSafeInteger(amountCents(qty, price))) { toast('请填写大于 0 的有效数量和有效进货单价', true); return; }
             items.push({ pid: p.id, name: p.name, spec: p.spec || '', unit: p.unit || '', qty: Number(qty), price, productionDate: '', expiryDate: '', remark: '' });
           }
-          draft.items.push(...items); close(); renderItems();
+          const startIndex = draft.items.length;
+          draft.items.push(...items); close(); appendItems(items, startIndex);
         }
       });
       render();
-      bindDialogA11y(mask, { onEscape: close, initialFocus: () => mask.querySelector('[data-pick-search]') });
+      bindDialogA11y(mask, { onEscape: close, initialFocus: () => searchInput });
     }
 
     /* ----- 供应商选择弹层（与客户模块一致）----- */
@@ -307,7 +405,11 @@ Views.purchases = {
 
     el.addEventListener('input', event => {
       const input = event.target, key = input.dataset.field, row = input.closest('[data-index]');
-      if (row && key) { draft.items[Number(row.dataset.index)][key] = input.value; updateAmounts(); }
+      if (row && key) {
+        const idx = Number(row.dataset.index);
+        draft.items[idx][key] = input.value;
+        if (key === 'qty' || key === 'price') updateAmounts(idx);
+      }
       else if (key && !key.startsWith('supplier')) {
         draft[key] = input.value;
         if (key === 'date' && !existing && validDateRange(draft.date, draft.date)) el.querySelector('[data-number]').textContent = Store.peekPurchaseNo(draft.date);
@@ -328,9 +430,14 @@ Views.purchases = {
       if (target.closest('[data-batch-pick]')) { openProductPicker(true); return; }
       const print = target.closest('[data-print-purchase]');
       if (print) { location.hash = '#/print?purchase=' + encodeURIComponent(print.dataset.printPurchase); return; }
-      if (target.closest('[data-add]')) { draft.items.push({ name: '', spec: '', unit: '', qty: 1, price: 0, productionDate: '', expiryDate: '', remark: '' }); renderItems(); }
+      if (target.closest('[data-add]')) {
+        const item = { name: '', spec: '', unit: '', qty: 1, price: 0, productionDate: '', expiryDate: '', remark: '' };
+        const startIndex = draft.items.length;
+        draft.items.push(item);
+        appendItems([item], startIndex);
+      }
       const remove = target.closest('[data-remove]');
-      if (remove) { draft.items.splice(Number(remove.dataset.remove), 1); renderItems(); }
+      if (remove) { removeItemAt(Number(remove.dataset.remove)); }
       if (target.closest('[data-delete]') && await confirmDialog({ title: '删除进货单', text: '确定删除此进货单？此操作不可撤销。', danger: true })) {
         try { Store.deletePurchase(existing.id); el.__saved = true; location.hash = '#/purchases'; } catch (error) { toast(error.message, true); }
       }
